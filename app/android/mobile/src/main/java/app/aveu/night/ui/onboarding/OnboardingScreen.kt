@@ -49,6 +49,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -93,6 +95,7 @@ import app.aveu.night.ui.player.MESH_CYCLE_MILLIS
 import app.aveu.night.ui.player.MeshPalette
 import app.aveu.night.ui.player.WelcomeMeshPalettes
 import app.aveu.night.ui.player.cyclingMeshPalette
+import kotlin.math.roundToInt
 
 /**
  * The two welcome pages: a name for Listen Together, then the YouTube sign-in.
@@ -239,7 +242,7 @@ private fun ColumnScope.NamePage(
             Icon(
                 imageVector = AveuBrand.Mark,
                 contentDescription = "aveu",
-                tint = MaterialTheme.colorScheme.onBackground,
+                tint = Color.White,
                 modifier = Modifier.size(62.dp),
             )
         }
@@ -304,6 +307,8 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
     val nightly by AppSettings.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
     val models by AppSettings.automixModelDownloadsEnabled.collectAsStateWithLifecycle()
     val appearance by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
+    val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
 
     Spacer(Modifier.height(16.dp))
     BackButton(onBack)
@@ -358,6 +363,18 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
                 )
             }
         }
+        SetupSlider(
+            title = stringResource(R.string.navigation_bar_size),
+            subtitle = stringResource(R.string.navigation_bar_size_subtitle),
+            value = navigationBarScale,
+            onValueChange = AppSettings::setNavigationBarScale,
+        )
+        SetupSlider(
+            title = stringResource(R.string.mini_player_size),
+            subtitle = stringResource(R.string.mini_player_size_subtitle),
+            value = miniPlayerScale,
+            onValueChange = AppSettings::setMiniPlayerScale,
+        )
         SetupToggle(
             title = stringResource(R.string.sync_downloaded_playlists),
             subtitle = stringResource(R.string.onboarding_keep_playlists_detail),
@@ -423,6 +440,55 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
         primary = true,
     )
     Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun SetupSlider(
+    title: String,
+    subtitle: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.68f),
+                    style = MaterialTheme.typography.bodySmall,
+                    lineHeight = 16.sp,
+                )
+            }
+            Text(
+                text = stringResource(R.string.size_percent, (value * 100).roundToInt()),
+                color = Color.White.copy(alpha = 0.78f),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = 1f..1.4f,
+            steps = 3,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+            ),
+        )
+    }
 }
 
 @Composable

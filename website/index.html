@@ -3,12 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="aveu is an independent music player for Android and Android TV. Discover new music, follow synced lyrics, and listen together.">
+  <meta name="description" content="aveu is a music player for Android phones, tablets, and Android TV. Explore music, follow synced lyrics, and listen together.">
   <meta name="application-name" content="aveu">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#09090b">
-  <title>aveu · Music for Android and TV</title>
-  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="https://aveu-syrrnight.syrrnight.workers.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="aveu">
+  <meta property="og:title" content="aveu — Music for Android and Android TV">
+  <meta property="og:description" content="Explore music, follow synced lyrics, and listen together on Android phones, tablets, and TV.">
+  <meta property="og:url" content="https://aveu-syrrnight.syrrnight.workers.dev/">
+  <meta property="og:image" content="https://aveu-syrrnight.syrrnight.workers.dev/assets/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:alt" content="aveu social card featuring Android, Android TV, Web, Windows, macOS, and Linux">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="aveu — Music for Android and Android TV">
+  <meta name="twitter:description" content="Explore music, follow synced lyrics, and listen together on Android phones, tablets, and TV.">
+  <meta name="twitter:image" content="https://aveu-syrrnight.syrrnight.workers.dev/assets/og-image.png">
+  <meta name="twitter:image:alt" content="aveu social card featuring Android, Android TV, Web, Windows, macOS, and Linux">
+  <title>aveu — Music Player for Android and Android TV</title>
+  <link rel="sitemap" type="application/xml" href="https://aveu-syrrnight.syrrnight.workers.dev/sitemap.xml">
   <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://aveu-syrrnight.syrrnight.workers.dev/#website",
+        "name": "aveu",
+        "url": "https://aveu-syrrnight.syrrnight.workers.dev/",
+        "description": "The official website for aveu, a music player for Android and Android TV.",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://aveu-syrrnight.syrrnight.workers.dev/#application",
+        "name": "aveu",
+        "url": "https://aveu-syrrnight.syrrnight.workers.dev/",
+        "image": "https://aveu-syrrnight.syrrnight.workers.dev/assets/og-image.png",
+        "description": "A music player for Android phones, tablets, and Android TV, with music discovery, synced lyrics, and Listen Together.",
+        "applicationCategory": "MusicApplication",
+        "operatingSystem": "Android 8.0 and later; Android TV",
+        "softwareVersion": "1.0.0",
+        "maintainer": {
+          "@type": "Person",
+          "name": "night"
+        },
+        "sameAs": "https://github.com/syrrnight/aveu"
+      }
+    ]
+  }
+  </script>
   <script src="theme-init.js"></script>
   <script src="site.js" defer></script>
 </head>
@@ -28,36 +77,40 @@
 
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="sound-field" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-      <img class="hero-logo" src="assets/mark.svg" alt="" width="80" height="80">
-      <p class="eyebrow">Android &amp; Android TV</p>
-      <h1 id="hero-title">Your music.<br><em>More room to play.</em></h1>
-      <p class="lede">Discover something new, follow the lyrics, and share what’s playing. aveu brings YouTube Music to your phone and TV.</p>
-      <div class="actions">
-        <a class="button primary" href="#releases">Download aveu <span aria-hidden="true">↓</span></a>
-        <a class="button quiet" href="#showcase">See aveu in action</a>
+      <div class="hero-copy">
+        <p class="eyebrow">Android &amp; Android TV</p>
+        <h1 id="hero-title">Your music.<br><em>More room to play.</em></h1>
+        <p class="lede">Explore music, follow synced lyrics, and share what’s playing. aveu brings YouTube Music discovery to your phone, tablet, and TV.</p>
+        <div class="actions">
+          <a class="button primary" href="#releases">Download aveu <span aria-hidden="true">↓</span></a>
+          <a class="button quiet" href="#features">Explore the features</a>
+        </div>
       </div>
+      <img class="hero-app-icon" src="assets/icon-dark.svg" alt="aveu white soundwave icon on black" width="360" height="360">
     </section>
 
-    <section class="showcase wrap" id="showcase" aria-labelledby="showcase-title">
+    <section class="features-section wrap" id="features" aria-labelledby="features-title">
       <div class="section-heading">
-        <p class="eyebrow">The player</p>
-        <h2 id="showcase-title">Two ways to tune in.</h2>
+        <p class="eyebrow">Made for listening</p>
+        <h2 id="features-title">A little more room for music.</h2>
       </div>
-      <div class="device-grid">
-        <figure class="device phone">
-          <img src="assets/phone.webp" width="600" height="1280" alt="aveu Home on Android, showing featured picks, album shelves and the bottom navigation">
-          <figcaption>Android <span>Phone and tablet</span></figcaption>
-        </figure>
-        <figure class="device television">
-          <img src="assets/tv.webp" width="1200" height="676" alt="aveu on Android TV, with album and music video shelves and remote-friendly navigation">
-          <figcaption>Android TV <span>Made for the remote</span></figcaption>
-        </figure>
-      </div>
-      <div class="features">
+      <div class="features feature-grid">
         <article><h3>Find your next favorite</h3><p>Explore releases, moods, genres, and radio.</p></article>
         <article><h3>Follow every line</h3><p>Read synced lyrics while the music plays.</p></article>
         <article><h3>Listen together</h3><p>Share a room code to keep playback in sync.</p></article>
+      </div>
+    </section>
+
+    <section class="answers wrap" aria-labelledby="answers-title">
+      <div class="section-heading">
+        <p class="eyebrow">About aveu</p>
+        <h2 id="answers-title">A music player for Android and TV.</h2>
+        <p class="lede">aveu is an Android music player centered on YouTube Music. It brings discovery, radio, lyrics, playlists, and shared listening into one phone, tablet, and television experience.</p>
+      </div>
+      <div class="features">
+        <article><h3>Which devices work with aveu?</h3><p>aveu supports Android phones and tablets running Android 8.0 or later, along with Android TV and Google TV devices.</p></article>
+        <article><h3>What can you do with aveu?</h3><p>Browse music, search moods and genres, play radio, manage your library, and follow synced lyrics.</p></article>
+        <article><h3>How does Listen Together work?</h3><p>Create or join a room with a code to synchronize playback with other aveu listeners.</p></article>
       </div>
     </section>
 

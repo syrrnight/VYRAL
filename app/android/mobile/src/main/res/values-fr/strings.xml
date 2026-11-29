@@ -1604,4 +1604,9 @@
     <string name="source_requires_original_app">Cette source accepte uniquement les autorisations de son application officielle.</string>
     <string name="app_icon_black_on_white">Noir sur blanc</string>
     <string name="app_icon_white_on_black">Blanc sur noir</string>
+  <string name="navigation_bar_size">Taille de la barre de navigation</string>
+  <string name="navigation_bar_size_subtitle">Agrandir la barre de navigation inférieure.</string>
+  <string name="mini_player_size">Taille du mini-lecteur</string>
+  <string name="mini_player_size_subtitle">Agrandir le mini-lecteur.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

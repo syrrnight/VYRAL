@@ -8,12 +8,15 @@ on:
       - 'website/**'
       - 'core/brand/**'
       - '.github/workflows/web.yml'
+      - 'README.md'
   pull_request:
     paths:
       - 'app/web/**'
       - 'website/**'
       - 'core/brand/**'
       - '.github/workflows/web.yml'
+      - 'README.md'
+  workflow_dispatch:
 
 concurrency:
   group: web-${{ github.workflow }}-${{ github.ref }}
@@ -23,6 +26,8 @@ jobs:
   web:
     name: Web · typecheck, test, build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: app/web

@@ -276,6 +276,8 @@ fun SettingsScreen(
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
+    val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
+    val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
     val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
@@ -1130,6 +1132,32 @@ fun SettingsScreen(
                     selectedIndex = ThemeMode.entries.indexOf(theme),
                     onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            val navigationBarSizeTitle = stringResource(R.string.navigation_bar_size)
+            row(navigationBarSizeTitle, "navigation", "tab bar", "bottom bar", "size") {
+                SliderRow(
+                    icon = SfIcons.Apps,
+                    title = navigationBarSizeTitle,
+                    value = stringResource(R.string.size_percent, (navigationBarScale * 100).roundToInt()),
+                    sliderValue = navigationBarScale,
+                    onSliderValue = AppSettings::setNavigationBarScale,
+                    valueRange = 1f..1.4f,
+                    steps = 3,
+                    subtitle = stringResource(R.string.navigation_bar_size_subtitle),
+                )
+            }
+            val miniPlayerSizeTitle = stringResource(R.string.mini_player_size)
+            row(miniPlayerSizeTitle, "mini player", "mini-player", "playback bar", "size") {
+                SliderRow(
+                    icon = SfIcons.MusicNote,
+                    title = miniPlayerSizeTitle,
+                    value = stringResource(R.string.size_percent, (miniPlayerScale * 100).roundToInt()),
+                    sliderValue = miniPlayerScale,
+                    onSliderValue = AppSettings::setMiniPlayerScale,
+                    valueRange = 1f..1.4f,
+                    steps = 3,
+                    subtitle = stringResource(R.string.mini_player_size_subtitle),
                 )
             }
             val fontTitle = stringResource(R.string.font)

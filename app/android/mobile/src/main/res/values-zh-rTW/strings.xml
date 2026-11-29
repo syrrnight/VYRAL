@@ -1569,4 +1569,9 @@
     <string name="source_requires_original_app">此來源只接受其官方應用程式的授權。</string>
     <string name="app_icon_black_on_white">白底黑字</string>
     <string name="app_icon_white_on_black">黑底白字</string>
+  <string name="navigation_bar_size">導覽列大小</string>
+  <string name="navigation_bar_size_subtitle">放大底部導覽列。</string>
+  <string name="mini_player_size">迷你播放器大小</string>
+  <string name="mini_player_size_subtitle">放大迷你播放器。</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

@@ -1642,4 +1642,9 @@
     <string name="source_requires_original_app">Этот источник принимает авторизацию только из своего официального приложения.</string>
     <string name="app_icon_black_on_white">Чёрный на белом</string>
     <string name="app_icon_white_on_black">Белый на чёрном</string>
+  <string name="navigation_bar_size">Размер панели навигации</string>
+  <string name="navigation_bar_size_subtitle">Увеличить нижнюю панель навигации.</string>
+  <string name="mini_player_size">Размер мини-плеера</string>
+  <string name="mini_player_size_subtitle">Увеличить мини-плеер.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,12 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import app.aveu.night.ui.icons.LayeredSymbolIcon
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aveu.night.R
@@ -112,6 +115,7 @@ fun GlassNavBar(
     pull: MiniPlayerPull? = null,
     /** False while the expanded player covers either accessory density. */
     animationsActive: Boolean = true,
+    miniPlayerDensity: Density,
     modifier: Modifier = Modifier,
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
@@ -154,7 +158,7 @@ fun GlassNavBar(
         tabBarContentModifier = glassSurface,
         inlineAccessory = song?.let { current ->
             { accessoryModifier, _ ->
-                GlassNowPlaying(
+                CompositionLocalProvider(LocalDensity provides miniPlayerDensity) { GlassNowPlaying(
                     song = current,
                     isInline = true,
                     isPlaying = isPlaying,
@@ -171,12 +175,12 @@ fun GlassNavBar(
                     pull = pull,
                     modifier = accessoryModifier.then(glassSurface()),
                     autoMixArtwork = autoMixArtwork,
-                )
+                ) }
             }
         },
         expandedAccessory = song?.let { current ->
             { accessoryModifier, _ ->
-                GlassNowPlaying(
+                CompositionLocalProvider(LocalDensity provides miniPlayerDensity) { GlassNowPlaying(
                     song = current,
                     isInline = false,
                     isPlaying = isPlaying,
@@ -193,7 +197,7 @@ fun GlassNavBar(
                     pull = pull,
                     modifier = accessoryModifier.fillMaxWidth().then(glassSurface()),
                     autoMixArtwork = autoMixArtwork,
-                )
+                ) }
             }
         },
         // Transparent: the glass surface underneath is the background, and a

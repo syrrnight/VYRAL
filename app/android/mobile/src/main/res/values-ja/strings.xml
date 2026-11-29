@@ -1570,4 +1570,9 @@
     <string name="source_requires_original_app">このソースは公式アプリからの認証のみ受け付けます。</string>
     <string name="app_icon_black_on_white">白地に黒</string>
     <string name="app_icon_white_on_black">黒地に白</string>
+  <string name="navigation_bar_size">ナビゲーションバーのサイズ</string>
+  <string name="navigation_bar_size_subtitle">下部ナビゲーションバーを拡大します。</string>
+  <string name="mini_player_size">ミニプレーヤーのサイズ</string>
+  <string name="mini_player_size_subtitle">ミニプレーヤーを拡大します。</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

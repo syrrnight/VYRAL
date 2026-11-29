@@ -97,6 +97,7 @@ import app.aveu.night.playback.audio.bitperfect.usb.UsbDirectDevices
 import app.aveu.night.playback.audio.bluetooth.BluetoothAudioTracker
 import app.aveu.night.playback.audio.bluetooth.BluetoothTelemetry
 import app.aveu.night.MainActivity
+import app.aveu.night.auth.AuthStore
 import app.aveu.night.data.listentogether.ListenTogether
 import app.aveu.night.data.listentogether.partyQueueIndexOf
 import app.aveu.night.data.listentogether.partyUpcomingAfter
@@ -144,6 +145,9 @@ import app.aveu.night.data.scrobbling.ListenBrainzManager
 import app.aveu.night.data.scrobbling.ScrobbleRetry
 import app.aveu.night.data.scrobbling.ScrobbleManager
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.settings.LibraryChangeKind
+import app.aveu.night.data.settings.PendingLibraryChange
+import app.aveu.night.data.settings.PendingLibraryChanges
 import app.aveu.night.data.settings.AudioQuality
 import app.aveu.night.data.settings.BitPerfectMode
 import app.aveu.night.data.settings.permits
@@ -4126,9 +4130,16 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer.addMediaItems(restored)
     }
 
-    private fun toggleFavoriteFromNotification(videoId: String) {
+    private fun toggleFavoriteFromNotification(song: Song) {
         favoriteActionJob?.cancel()
-        val previous = LikeState.overrides.value[videoId] ?: LikeStatus.INDIFFERENT
+        val videoId = song.videoId
+        val auth = AuthStore(this)
+        val queued = if (AppSettings.localOnlyMode.value) {
+            PendingLibraryChanges.get(
+                LibraryChangeKind.LIKE, videoId, auth.activeAccountId, auth.activeProfileId,
+            )?.value?.let { runCatching { LikeStatus.valueOf(it) }.getOrNull() }
+        } else null
+        val previous = queued ?: LikeState.overrides.value[videoId] ?: LikeStatus.INDIFFERENT
         val target = if (previous == LikeStatus.LIKE) {
             LikeStatus.INDIFFERENT
         } else {
@@ -4139,6 +4150,22 @@ class PlaybackService : MediaLibraryService() {
         // the optimistic state with YouTube in the background.
         LikeState.set(videoId, target)
         refreshCustomLayouts()
+        if (AppSettings.localOnlyMode.value) {
+            PendingLibraryChanges.save(
+                PendingLibraryChange(
+                    kind = LibraryChangeKind.LIKE,
+                    entityId = videoId,
+                    value = target.name,
+                    remoteId = videoId,
+                    accountId = auth.activeAccountId,
+                    profileId = auth.activeProfileId,
+                    title = song.title,
+                    subtitle = song.artist,
+                    thumbnailUrl = song.thumbnailUrl,
+                ),
+            )
+            return
+        }
         favoriteActionJob = scope.launch {
             YtMusicRepository.rate(videoId, target)
                 .onFailure {
@@ -9612,7 +9639,7 @@ class PlaybackService : MediaLibraryService() {
                             // reconcile, and the button follows [OfflinePlaylists.liked].
                             OfflinePlaylists.toggleLike(song)
                         } else {
-                            toggleFavoriteFromNotification(item.mediaId)
+                            toggleFavoriteFromNotification(song)
                         }
                     }
                 else -> return Futures.immediateFuture(

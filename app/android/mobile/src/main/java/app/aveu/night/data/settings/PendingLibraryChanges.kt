@@ -2,6 +2,11 @@ package app.aveu.night.data.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.aveu.night.data.model.HomeShelf
+import app.aveu.night.data.model.LibraryPage
+import app.aveu.night.data.model.LikeStatus
+import app.aveu.night.data.model.ShelfItem
+import app.aveu.night.data.model.Song
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -27,6 +32,10 @@ data class PendingLibraryChange(
     val accountId: String?,
     @SerialName("profile")
     val profileId: String? = null,
+    val title: String? = null,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val collection: String? = null,
 )
 
 internal data class PendingLibrarySyncState(

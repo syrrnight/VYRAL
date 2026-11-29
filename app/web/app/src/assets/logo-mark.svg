@@ -1,1 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><path fill="currentColor" fill-rule="evenodd" transform="translate(0 27) translate(512 512) scale(1.12 .96) translate(-512 -512)" d="M512 128C592 222 728 335 728 501C728 661 627 796 512 842C397 796 296 661 296 501C296 389 357 294 444 213C436 317 487 356 521 411C555 350 562 258 512 128Z M512 722C450 689 411 630 411 566C411 501 459 440 499 402C490 469 520 507 548 538C579 498 579 461 565 420C623 477 632 542 610 597C591 651 554 697 512 722Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<rect x="244" y="420" width="72" height="72" rx="12" transform="rotate(45 280 456)" fill="currentColor"/>
+<rect x="244" y="532" width="72" height="72" rx="12" transform="rotate(45 280 568)" fill="currentColor"/>
+<rect x="360" y="308" width="72" height="72" rx="12" transform="rotate(45 396 344)" fill="currentColor"/>
+<rect x="360" y="420" width="72" height="72" rx="12" transform="rotate(45 396 456)" fill="currentColor"/>
+<rect x="360" y="532" width="72" height="72" rx="12" transform="rotate(45 396 568)" fill="currentColor"/>
+<rect x="360" y="644" width="72" height="72" rx="12" transform="rotate(45 396 680)" fill="currentColor"/>
+<rect x="476" y="364" width="72" height="72" rx="12" transform="rotate(45 512 400)" fill="currentColor"/>
+<rect x="476" y="476" width="72" height="72" rx="12" transform="rotate(45 512 512)" fill="currentColor"/>
+<rect x="476" y="588" width="72" height="72" rx="12" transform="rotate(45 512 624)" fill="currentColor"/>
+<rect x="592" y="252" width="72" height="72" rx="12" transform="rotate(45 628 288)" fill="currentColor"/>
+<rect x="592" y="364" width="72" height="72" rx="12" transform="rotate(45 628 400)" fill="currentColor"/>
+<rect x="592" y="476" width="72" height="72" rx="12" transform="rotate(45 628 512)" fill="currentColor"/>
+<rect x="592" y="588" width="72" height="72" rx="12" transform="rotate(45 628 624)" fill="currentColor"/>
+<rect x="592" y="700" width="72" height="72" rx="12" transform="rotate(45 628 736)" fill="currentColor"/>
+<rect x="708" y="420" width="72" height="72" rx="12" transform="rotate(45 744 456)" fill="currentColor"/>
+<rect x="708" y="532" width="72" height="72" rx="12" transform="rotate(45 744 568)" fill="currentColor"/>
+</svg>

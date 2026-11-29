@@ -44,6 +44,10 @@ import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.settings.LibraryChangeKind
 import app.aveu.night.data.settings.PendingLibraryChange
 import app.aveu.night.data.settings.PendingLibraryChanges
+import app.aveu.night.data.settings.LOCAL_ONLY_LIKED_BROWSE_ID
+import app.aveu.night.data.settings.applyPendingLibraryChanges
+import app.aveu.night.data.settings.pendingLibraryChangesForListener
+import app.aveu.night.data.settings.pendingLikedSongs
 import app.aveu.night.data.settings.PendingLibrarySyncState
 import app.aveu.night.data.settings.shouldStartPendingLibrarySync
 import app.aveu.night.ui.navigation.AppNavigator
@@ -631,7 +635,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val history: StateFlow<UiState<List<Song>>> = _history.asStateFlow()
 
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
-    val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
+    val library: StateFlow<UiState<LibraryPage>> = combine(
+        combine(_library, PendingLibraryChanges.changes) { state, changes -> state to changes },
+        combine(AppSettings.localOnlyMode, _signedIn) { localOnly, signedIn -> localOnly to signedIn },
+        combine(_activeAccountId, _activeProfileId) { accountId, profileId -> accountId to profileId },
+    ) { stateAndChanges, mode, identity ->
+        val (state, changes) = stateAndChanges
+        val (localOnly, signedIn) = mode
+        val (accountId, profileId) = identity
+        val pending = pendingLibraryChangesForListener(changes, accountId, profileId)
+        if (pending.isEmpty()) {
+            if (localOnly && !signedIn) UiState.Success(LibraryPage(emptyList(), emptyList(), emptyList())) else state
+        } else {
+            val base = (state as? UiState.Success)?.data ?: LibraryPage(emptyList(), emptyList(), emptyList())
+            UiState.Success(applyPendingLibraryChanges(base, pending))
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Loading)
 
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
@@ -651,18 +670,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val _detailStack = MutableStateFlow<List<DetailPage>>(emptyList())
     val detailStack: StateFlow<List<DetailPage>> = combine(
-        _detailStack, PendingLibraryChanges.changes, _activeAccountId, _activeProfileId,
-    ) { pages, changes, accountId, profileId ->
+        _detailStack, PendingLibraryChanges.changes, _activeAccountId, _activeProfileId, _library,
+    ) { pages, changes, accountId, profileId, library ->
+        val pending = pendingLibraryChangesForListener(changes, accountId, profileId)
+        val likedSongs = pendingLikedSongs((library as? UiState.Success)?.data?.likedSongs.orEmpty(), pending)
         pages.map { page ->
-            val saved = changes.lastOrNull {
+            val saved = pending.lastOrNull {
                 it.kind == LibraryChangeKind.RELEASE && it.entityId == page.browseId &&
                     it.belongsToListener(accountId, profileId)
             }?.value?.toBooleanStrictOrNull()
-            val subscribed = changes.lastOrNull {
+            val subscribed = pending.lastOrNull {
                 it.kind == LibraryChangeKind.ARTIST && it.entityId == page.browseId &&
                     it.belongsToListener(accountId, profileId)
             }?.value?.toBooleanStrictOrNull()
             page.copy(
+                songs = if (page.browseId == LOCAL_ONLY_LIKED_BROWSE_ID) {
+                    if (likedSongs.isEmpty()) UiState.Error(text(R.string.no_tracks_here)) else UiState.Success(likedSongs)
+                } else page.songs,
                 library = page.library?.let { state -> saved?.let { state.copy(saved = it) } ?: state },
                 subscription = page.subscription?.let { state ->
                     subscribed?.let { state.copy(subscribed = it) } ?: state
@@ -734,10 +758,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val target = !current.saved
             _releaseLibrary.value += (browseId to current.copy(saved = target))
             if (localOnly) {
+                val page = detailStack.value.firstOrNull { it.browseId == browseId }
                 PendingLibraryChanges.save(
                     PendingLibraryChange(
                         LibraryChangeKind.RELEASE, browseId, target.toString(), current.playlistId,
                         _activeAccountId.value, _activeProfileId.value,
+                        title = page?.title,
+                        subtitle = page?.subtitle,
+                        thumbnailUrl = page?.thumbnailUrl,
+                        collection = if (page?.type == BrowseType.ALBUM) "Albums" else "Playlists",
                     ),
                 )
                 return@launch
@@ -797,7 +826,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * on a round trip before the heart fills reads as the tap not having
      * registered, and people tap again.
      */
-    fun setLike(videoId: String, status: LikeStatus) {
+    fun setLike(videoId: String, status: LikeStatus, song: Song? = null) {
         val localOnly = AppSettings.localOnlyMode.value
         if (!localOnly && !requireSignIn()) return
         val previous = likeStatusOf(videoId)
@@ -808,6 +837,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 PendingLibraryChange(
                     LibraryChangeKind.LIKE, videoId, status.name, videoId,
                     _activeAccountId.value, _activeProfileId.value,
+                    title = song?.title,
+                    subtitle = song?.artist,
+                    thumbnailUrl = song?.thumbnailUrl,
                 ),
             )
             return
@@ -888,9 +920,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The heart: liked becomes neutral, anything else becomes liked. */
-    fun toggleLike(videoId: String) = setLike(
+    fun toggleLike(videoId: String, song: Song? = null) = setLike(
         videoId,
         if (likeStatusOf(videoId) == LikeStatus.LIKE) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
+        song,
     )
 
     /** As [toggleLike], for the thumb-down. */
@@ -927,10 +960,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val target = !current.saved
         setSavedOnPage(browseId, target)
         if (localOnly) {
+            val page = detailStack.value.firstOrNull { it.browseId == browseId }
             PendingLibraryChanges.save(
                 PendingLibraryChange(
                     LibraryChangeKind.RELEASE, browseId, target.toString(), current.playlistId,
                     _activeAccountId.value, _activeProfileId.value,
+                    title = page?.title,
+                    subtitle = page?.subtitle,
+                    thumbnailUrl = page?.thumbnailUrl,
+                    collection = if (page?.type == BrowseType.ALBUM) "Albums" else "Playlists",
                 ),
             )
             return
@@ -960,10 +998,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val target = !current.subscribed
         setSubscribedOnPage(browseId, target)
         if (localOnly) {
+            val page = detailStack.value.firstOrNull { it.browseId == browseId }
             PendingLibraryChanges.save(
                 PendingLibraryChange(
                     LibraryChangeKind.ARTIST, browseId, target.toString(), current.channelId,
                     _activeAccountId.value, _activeProfileId.value,
+                    title = page?.title,
+                    subtitle = page?.subtitle,
+                    thumbnailUrl = page?.thumbnailUrl,
+                    collection = "Artists",
                 ),
             )
             return
@@ -1217,6 +1260,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * playlist the user has to add to again.
      */
     fun createPlaylist(title: String, privacy: PlaylistPrivacy, song: Song? = null) {
+        if (AppSettings.localOnlyMode.value) {
+            val name = title.trim().ifBlank { text(R.string.new_playlist) }
+            app.aveu.night.data.spotify.LocalPlaylistStore.savePlaylist(name, listOfNotNull(song))
+            return
+        }
         if (!requireSignIn()) return
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
         viewModelScope.launch {
@@ -2987,6 +3035,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          */
 
         fun browseTypeOf(browseId: String, fallback: BrowseType = BrowseType.OTHER): BrowseType = when {
+            browseId == LOCAL_ONLY_LIKED_BROWSE_ID -> BrowseType.PLAYLIST
             // Built for playlists, but an album downloaded whole opens through
             // the same prefix, and its page should read as the album it is.
             browseId.startsWith(Downloads.PLAYLIST_PREFIX) ->
@@ -3363,6 +3412,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val context = getApplication<Application>()
         fun nonEmpty(songs: List<Song>, empty: () -> String): UiState<List<Song>> =
             if (songs.isEmpty()) UiState.Error(empty()) else UiState.Success(songs)
+
+        if (browseId == LOCAL_ONLY_LIKED_BROWSE_ID) {
+            val base = (_library.value as? UiState.Success)?.data?.likedSongs.orEmpty()
+            val pending = pendingLibraryChangesForListener(
+                PendingLibraryChanges.changes.value,
+                _activeAccountId.value,
+                _activeProfileId.value,
+            )
+            return nonEmpty(pendingLikedSongs(base, pending)) { text(R.string.no_tracks_here) }
+        }
 
         if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
             // A playlist deleted while its page was still reachable — from

@@ -1432,4 +1432,9 @@
     <string name="source_requires_original_app">이 소스는 공식 앱에서 발급한 인증만 허용합니다.</string>
     <string name="app_icon_black_on_white">흰색 배경에 검정</string>
     <string name="app_icon_white_on_black">검은색 배경에 흰색</string>
+  <string name="navigation_bar_size">탐색 바 크기</string>
+  <string name="navigation_bar_size_subtitle">하단 탐색 바의 크기를 키웁니다.</string>
+  <string name="mini_player_size">미니 플레이어 크기</string>
+  <string name="mini_player_size_subtitle">미니 플레이어의 크기를 키웁니다.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

@@ -1598,4 +1598,9 @@
     <string name="source_requires_original_app">यह स्रोत केवल अपने आधिकारिक ऐप से मिले प्राधिकरण को स्वीकार करता है।</string>
     <string name="app_icon_black_on_white">सफ़ेद पर काला</string>
     <string name="app_icon_white_on_black">काले पर सफ़ेद</string>
+  <string name="navigation_bar_size">नेविगेशन बार का आकार</string>
+  <string name="navigation_bar_size_subtitle">नीचे के नेविगेशन बार का आकार बढ़ाएँ।</string>
+  <string name="mini_player_size">मिनी प्लेयर का आकार</string>
+  <string name="mini_player_size_subtitle">मिनी प्लेयर का आकार बढ़ाएँ।</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

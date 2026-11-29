@@ -1569,4 +1569,9 @@
     <string name="source_requires_original_app">Sumber ini hanya menerima otorisasi dari aplikasi resminya.</string>
     <string name="app_icon_black_on_white">Hitam di atas putih</string>
     <string name="app_icon_white_on_black">Putih di atas hitam</string>
+  <string name="navigation_bar_size">Ukuran bilah navigasi</string>
+  <string name="navigation_bar_size_subtitle">Perbesar bilah navigasi bawah.</string>
+  <string name="mini_player_size">Ukuran pemutar mini</string>
+  <string name="mini_player_size_subtitle">Perbesar pemutar mini.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

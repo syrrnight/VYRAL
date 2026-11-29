@@ -1608,4 +1608,9 @@
     <string name="source_requires_original_app">המקור הזה מקבל הרשאות רק מהיישום הרשמי שלו.</string>
     <string name="app_icon_black_on_white">שחור על לבן</string>
     <string name="app_icon_white_on_black">לבן על שחור</string>
+  <string name="navigation_bar_size">גודל סרגל הניווט</string>
+  <string name="navigation_bar_size_subtitle">הגדלת סרגל הניווט התחתון.</string>
+  <string name="mini_player_size">גודל הנגן הממוזער</string>
+  <string name="mini_player_size_subtitle">הגדלת הנגן הממוזער.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

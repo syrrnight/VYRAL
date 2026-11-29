@@ -1509,4 +1509,9 @@
     <string name="source_requires_original_app">Nguồn này chỉ chấp nhận xác thực từ ứng dụng chính thức.</string>
     <string name="app_icon_black_on_white">Đen trên nền trắng</string>
     <string name="app_icon_white_on_black">Trắng trên nền đen</string>
+  <string name="navigation_bar_size">Kích thước thanh điều hướng</string>
+  <string name="navigation_bar_size_subtitle">Tăng kích thước thanh điều hướng dưới cùng.</string>
+  <string name="mini_player_size">Kích thước trình phát thu nhỏ</string>
+  <string name="mini_player_size_subtitle">Tăng kích thước trình phát thu nhỏ.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

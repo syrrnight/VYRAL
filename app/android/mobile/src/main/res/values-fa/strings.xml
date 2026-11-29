@@ -133,4 +133,9 @@
     <string name="source_requires_original_app">این منبع فقط مجوز برنامهٔ رسمی خودش را می‌پذیرد.</string>
     <string name="app_icon_black_on_white">سیاه روی سفید</string>
     <string name="app_icon_white_on_black">سفید روی سیاه</string>
+  <string name="navigation_bar_size">اندازه نوار پیمایش</string>
+  <string name="navigation_bar_size_subtitle">افزایش اندازه نوار پیمایش پایین.</string>
+  <string name="mini_player_size">اندازه پخش‌کننده کوچک</string>
+  <string name="mini_player_size_subtitle">افزایش اندازه پخش‌کننده کوچک.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

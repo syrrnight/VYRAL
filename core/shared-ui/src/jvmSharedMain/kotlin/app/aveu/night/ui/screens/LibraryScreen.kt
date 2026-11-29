@@ -123,6 +123,7 @@ fun LibraryScreen(
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
     linkIcon: (@Composable (ImageVector, Dp, Color, InteractionSource) -> Unit)? = null,
+    localOnlyMode: Boolean = false,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
@@ -162,7 +163,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (!signedIn) {
+            if (!signedIn && !localOnlyMode) {
                 item(key = "shelf:$PLAYLISTS") {
                     val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
                     PlaylistShelf(
@@ -172,6 +173,7 @@ fun LibraryScreen(
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                         onShowAll = { onShowAll(emptyPlaylists) },
+                        localOnlyMode = localOnlyMode,
                     )
                 }
                 item {
@@ -204,6 +206,7 @@ fun LibraryScreen(
                                 onNewPlaylist = onNewPlaylist,
                                 onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                                 onShowAll = { onShowAll(emptyPlaylists) },
+                                localOnlyMode = localOnlyMode,
                             )
                         }
                     }
@@ -219,6 +222,7 @@ fun LibraryScreen(
                                     onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                                     onShowAll = { onShowAll(pinnedFirst) },
                                     pinnedPlaylists = pinnedPlaylists,
+                                    localOnlyMode = localOnlyMode,
                                 )
                             } else {
                                 LibraryGridShelf(
@@ -325,13 +329,16 @@ private fun PlaylistShelf(
     onImportSpotifyPlaylist: (() -> Unit)? = null,
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
+    localOnlyMode: Boolean = false,
 ) {
     val creationCards: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
             NewShelfCard(
                 icon = AveuIcons.Plus,
                 label = stringResource(Res.string.new_playlist),
-                subtitle = stringResource(Res.string.saved_to_youtube_music),
+                subtitle = stringResource(
+                    if (localOnlyMode) Res.string.on_device else Res.string.saved_to_youtube_music,
+                ),
                 onClick = onNewPlaylist,
             )
             if (onImportSpotifyPlaylist != null) {
@@ -440,6 +447,7 @@ fun LibraryGridPage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
+    localOnlyMode: Boolean = false,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -466,7 +474,9 @@ fun LibraryGridPage(
                     NewShelfCard(
                         icon = AveuIcons.Plus,
                         label = stringResource(Res.string.new_playlist),
-                        subtitle = stringResource(Res.string.saved_to_youtube_music),
+                        subtitle = stringResource(
+                            if (localOnlyMode) Res.string.on_device else Res.string.saved_to_youtube_music,
+                        ),
                         onClick = onNewPlaylist,
                         modifier = Modifier.fillMaxWidth(),
                     )

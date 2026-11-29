@@ -34,7 +34,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import app.aveu.night.data.LikeState
 import app.aveu.night.data.model.LikeStatus
 import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.settings.TvSettings
@@ -99,8 +98,8 @@ fun TvNowPlayingScreen(
 
     val lyrics by viewModel.lyrics.collectAsState()
     val lyricsChecked by viewModel.lyricsChecked.collectAsState()
-    val likeOverrides by LikeState.overrides.collectAsState()
-    val isLiked = likeOverrides[song.videoId] == LikeStatus.LIKE
+    val likeStatuses by viewModel.likeStatuses.collectAsState()
+    val isLiked = likeStatuses[song.videoId] == LikeStatus.LIKE
     val shuffle by app.aveu.night.playback.QueueShuffle.enabled.collectAsState()
     val autoplay by AppSettings.autoplay.collectAsState()
     val playerStyle by TvSettings.tvPlayerStyle.collectAsState()
@@ -278,7 +277,7 @@ fun TvNowPlayingScreen(
                     if (scrubTarget != null) commitScrub() else togglePlay()
                 },
                 onOpenUpNext = { upNextOpen = true },
-                onToggleLike = { viewModel.toggleLike(song.videoId) },
+                onToggleLike = { viewModel.toggleLike(song.videoId, song) },
                 onToggleLyrics = { lyricsHidden = !lyricsHidden },
                 onToggleUpNext = { upNextOpen = !upNextOpen },
                 onMore = { sheet = PlayerSheet.Menu },
@@ -325,7 +324,7 @@ fun TvNowPlayingScreen(
             isLiked = isLiked,
             viewModel = viewModel,
             mediaController = mediaController,
-            onToggleLike = { viewModel.toggleLike(song.videoId) },
+            onToggleLike = { viewModel.toggleLike(song.videoId, song) },
             onDismiss = { sheet = null },
         )
         null -> Unit

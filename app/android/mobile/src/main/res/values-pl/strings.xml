@@ -1650,4 +1650,9 @@
     <string name="source_requires_original_app">To źródło akceptuje autoryzację tylko z oficjalnej aplikacji.</string>
     <string name="app_icon_black_on_white">Czarny na białym</string>
     <string name="app_icon_white_on_black">Biały na czarnym</string>
+  <string name="navigation_bar_size">Rozmiar paska nawigacyjnego</string>
+  <string name="navigation_bar_size_subtitle">Zwiększ rozmiar dolnego paska nawigacyjnego.</string>
+  <string name="mini_player_size">Rozmiar mini odtwarzacza</string>
+  <string name="mini_player_size_subtitle">Zwiększ rozmiar mini odtwarzacza.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

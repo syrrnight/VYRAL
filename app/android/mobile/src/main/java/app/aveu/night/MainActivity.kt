@@ -590,6 +590,15 @@ private fun AveuApp(
     // below goes with them, which is the part that costs a draw pass.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
+    val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
+    val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
+    val baseDensity = LocalDensity.current
+    val navigationBarDensity = remember(baseDensity, navigationBarScale) {
+        Density(baseDensity.density * navigationBarScale, baseDensity.fontScale * navigationBarScale)
+    }
+    val miniPlayerDensity = remember(baseDensity, miniPlayerScale) {
+        Density(baseDensity.density * miniPlayerScale, baseDensity.fontScale * miniPlayerScale)
+    }
     val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
     // What folds [GlassNavBar] between its expanded and inline shapes. Held here
     // rather than inside the bar because the page's scroll is what drives it,
@@ -1048,7 +1057,7 @@ private fun AveuApp(
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId, song)
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -1086,6 +1095,15 @@ private fun AveuApp(
         ShelfItem(
             title = playlist.title,
             subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
+            thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+            videoId = null,
+            browseId = playlist.browseId,
+        )
+    }
+    val offlinePlaylistItems = offlinePlaylists.map { playlist ->
+        ShelfItem(
+            title = playlist.title,
+            subtitle = context.getString(R.string.local_playlist_subtitle, playlist.songs.size),
             thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
             videoId = null,
             browseId = playlist.browseId,
@@ -3145,6 +3163,7 @@ private fun AveuApp(
                                     gridState = libraryShowAllGridState,
                                     onItemClick = onLibraryItemClick,
                                     onItemLongPress = onBrowseLongPress,
+                                    localOnlyMode = localOnlyMode,
                                     // Only the Playlists shelf can grow one — see
                                     // [PlaylistShelf].
                                     onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
@@ -3936,6 +3955,7 @@ private fun AveuApp(
                             )
                             else -> LibraryScreen(
                                 signedIn = signedIn,
+                                localOnlyMode = localOnlyMode,
                                 state = libraryState,
                                 listState = libraryListState,
                                 onShelfItemClick = onLibraryItemClick,
@@ -3969,7 +3989,7 @@ private fun AveuApp(
                                 linkIcon = { icon, size, tint, interaction ->
                                     LayeredSymbolIcon(icon, size, tint, interactionSource = interaction)
                                 },
-                                deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+                                deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems + offlinePlaylistItems,
                             )
                         }
                     }
@@ -4492,7 +4512,7 @@ private fun AveuApp(
                     // component they are stacked to imitate: the now playing
                     // controls dock into the tab bar rather than riding above it,
                     // and the pair folds together on scroll. See [GlassNavBar].
-                    GlassNavBar(
+                    CompositionLocalProvider(LocalDensity provides navigationBarDensity) { GlassNavBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
                         onTabSelected = onTabSelected,
@@ -4515,10 +4535,11 @@ private fun AveuApp(
                         onBlockedControl = showHostOnlyNotice,
                         dock = activeDock,
                         pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                        miniPlayerDensity = miniPlayerDensity,
                         modifier = Modifier.fillMaxWidth(),
                         onActiveTabTap = onActiveTabTap,
                         autoMixArtwork = miniArtwork,
-                    )
+                    ) }
                 } else Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -4535,7 +4556,7 @@ private fun AveuApp(
                 ) {
                     QueueActionNoticeHost(queueNotice)
                     player.song?.let { song ->
-                        MiniPlayer(
+                        CompositionLocalProvider(LocalDensity provides miniPlayerDensity) { MiniPlayer(
                             song = song,
                             isPlaying = player.isPlaying,
                             isLoading = playPauseBusy,
@@ -4557,16 +4578,16 @@ private fun AveuApp(
                             pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                             modifier = Modifier.fillMaxWidth(),
                             autoMixArtwork = miniArtwork,
-                        )
+                        ) }
                         Spacer(Modifier.height(8.dp))
                     }
-                    FloatingBottomBar(
+                    CompositionLocalProvider(LocalDensity provides navigationBarDensity) { FloatingBottomBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
                         hazeState = hazeState,
                         onTabSelected = onTabSelected,
                         onActiveTabTap = onActiveTabTap,
-                    )
+                    ) }
                 }
             }
 
@@ -5505,7 +5526,8 @@ private fun AveuApp(
             // page to be pinned to that would still mean anything off-device.
             val pinnableId = target.browseId?.takeIf {
                 target.type == BrowseType.PLAYLIST &&
-                    !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
+                    !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX) &&
+                    it != app.aveu.night.data.settings.LOCAL_ONLY_LIKED_BROWSE_ID
             }
             // One of the offline player's own playlists, which are the user's
             // to rename and delete — all but Liked, which is the app's.

@@ -47,6 +47,7 @@ import app.aveu.night.ui.tv.components.TvSongRow
 import app.aveu.night.ui.tv.dialogs.TvSongMenu
 import app.aveu.night.ui.tv.theme.TvDimensions
 import app.aveu.night.ui.tv.theme.TvGlass
+import app.aveu.night.data.settings.AppSettings
 import kotlinx.coroutines.launch
 
 /** One entry in Library's sidebar. [key] survives the library reloading under it. */
@@ -74,15 +75,16 @@ fun TvLibraryScreen(
 ) {
     TvChromePinned()
     val signedIn by viewModel.signedIn.collectAsState()
+    val localOnlyMode by AppSettings.localOnlyMode.collectAsState()
     val libraryState by viewModel.library.collectAsState()
     val library = (libraryState as? UiState.Success)?.data
     val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }
 
-    val categories = remember(library, signedIn) {
+    val categories = remember(library, signedIn, localOnlyMode) {
         buildList {
             add(LibraryCategory.RecentlyPlayed)
-            if (signedIn && library != null) {
+            if ((signedIn || localOnlyMode) && library != null) {
                 if (library.likedSongs.isNotEmpty()) add(LibraryCategory.Liked)
                 if (library.librarySongs.isNotEmpty()) add(LibraryCategory.Songs)
                 library.shelves.filter { it.items.isNotEmpty() }.forEach { add(LibraryCategory.Collection(it)) }

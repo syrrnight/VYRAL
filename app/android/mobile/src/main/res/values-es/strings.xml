@@ -1575,4 +1575,9 @@
     <string name="source_requires_original_app">Esta fuente solo acepta autorizaciones de su aplicación oficial.</string>
     <string name="app_icon_black_on_white">Negro sobre blanco</string>
     <string name="app_icon_white_on_black">Blanco sobre negro</string>
+  <string name="navigation_bar_size">Tamaño de la barra de navegación</string>
+  <string name="navigation_bar_size_subtitle">Aumentar el tamaño de la barra de navegación inferior.</string>
+  <string name="mini_player_size">Tamaño del minirreproductor</string>
+  <string name="mini_player_size_subtitle">Aumentar el tamaño del minirreproductor.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

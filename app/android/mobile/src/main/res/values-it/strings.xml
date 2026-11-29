@@ -1542,4 +1542,9 @@
     <string name="source_requires_original_app">Questa fonte accetta solo autorizzazioni dalla propria app ufficiale.</string>
     <string name="app_icon_black_on_white">Nero su bianco</string>
     <string name="app_icon_white_on_black">Bianco su nero</string>
+  <string name="navigation_bar_size">Dimensione della barra di navigazione</string>
+  <string name="navigation_bar_size_subtitle">Aumenta la barra di navigazione in basso.</string>
+  <string name="mini_player_size">Dimensione del mini player</string>
+  <string name="mini_player_size_subtitle">Aumenta il mini player.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

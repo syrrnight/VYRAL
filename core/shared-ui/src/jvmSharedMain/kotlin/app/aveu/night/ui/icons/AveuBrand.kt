@@ -10,10 +10,14 @@ import androidx.compose.ui.unit.dp
 
 object AveuBrand {
     val Mark: ImageVector by lazy {
-        val mark = PathParser().parsePathString(
-            "M512 128C592 222 728 335 728 501C728 661 627 796 512 842C397 796 296 661 296 501C296 389 357 294 444 213C436 317 487 356 521 411C555 350 562 258 512 128Z M512 722C450 689 411 630 411 566C411 501 459 440 499 402C490 469 520 507 548 538C579 498 579 461 565 420C623 477 632 542 610 597C591 651 554 697 512 722Z",
-        ).toNodes()
         val ink = SolidColor(Color.Black)
+        val tiles = listOf(
+            244f to 420f, 244f to 532f,
+            360f to 308f, 360f to 420f, 360f to 532f, 360f to 644f,
+            476f to 364f, 476f to 476f, 476f to 588f,
+            592f to 252f, 592f to 364f, 592f to 476f, 592f to 588f, 592f to 700f,
+            708f to 420f, 708f to 532f,
+        )
 
         ImageVector.Builder(
             name = "aveu_mark",
@@ -22,9 +26,17 @@ object AveuBrand {
             viewportWidth = 1024f,
             viewportHeight = 1024f,
         ).apply {
-            group(translationY = 27f) {
-                group(scaleX = 1.12f, scaleY = 0.96f, pivotX = 512f, pivotY = 512f) {
-                    addPath(pathData = mark, fill = ink, pathFillType = PathFillType.EvenOdd)
+            tiles.forEach { (x, y) ->
+                val centerX = x + 36f
+                val centerY = y + 36f
+                val roundedSquare = PathParser().parsePathString(
+                    "M${x + 12f} $y H${x + 60f} Q${x + 72f} $y ${x + 72f} ${y + 12f} " +
+                        "V${y + 60f} Q${x + 72f} ${y + 72f} ${x + 60f} ${y + 72f} " +
+                        "H${x + 12f} Q$x ${y + 72f} $x ${y + 60f} V${y + 12f} " +
+                        "Q$x $y ${x + 12f} $y Z",
+                ).toNodes()
+                group(rotate = 45f, pivotX = centerX, pivotY = centerY) {
+                    addPath(pathData = roundedSquare, fill = ink, pathFillType = PathFillType.NonZero)
                 }
             }
         }.build()

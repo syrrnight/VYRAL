@@ -241,6 +241,7 @@ internal fun ShelfItem.toSong(): Song? = videoId?.let {
 }
 
 internal fun browseTypeOf(browseId: String): BrowseType = when {
+    browseId == "local:library:liked" -> BrowseType.PLAYLIST
     browseId.startsWith("UC") || browseId.startsWith("FEmusic_artist") -> BrowseType.ARTIST
     browseId.startsWith("MPRE") || browseId.startsWith("FEmusic_album") -> BrowseType.ALBUM
     browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RD") || browseId == "LM" -> BrowseType.PLAYLIST

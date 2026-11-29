@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.session.MediaController
-import app.aveu.night.data.LikeState
 import app.aveu.night.data.YtMusicRepository
 import app.aveu.night.data.model.BrowseType
 import app.aveu.night.data.model.LikeStatus
@@ -80,14 +79,14 @@ fun TvSongMenu(
     onNavigateToDetail: (browseId: String, title: String, subtitle: String, thumbnailUrl: String?, type: BrowseType) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val overrides by LikeState.overrides.collectAsState()
-    val isLiked = overrides[song.videoId] == LikeStatus.LIKE
+    val likeStatuses by viewModel.likeStatuses.collectAsState()
+    val isLiked = likeStatuses[song.videoId] == LikeStatus.LIKE
     TvSongActionMenuDialog(
         song = song,
         isLiked = isLiked,
         viewModel = viewModel,
         mediaController = mediaController,
-        onToggleLike = { viewModel.toggleLike(song.videoId) },
+        onToggleLike = { viewModel.toggleLike(song.videoId, song) },
         onOpenAlbum = song.albumId?.let { id ->
             { _: String -> onNavigateToDetail(id, song.albumName.orEmpty(), song.artist, song.thumbnailUrl, BrowseType.ALBUM) }
         },

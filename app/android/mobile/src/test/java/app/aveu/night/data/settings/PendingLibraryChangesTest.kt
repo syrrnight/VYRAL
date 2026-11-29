@@ -73,7 +73,10 @@ class PendingLibraryChangesTest {
     @Test
     fun pendingLibraryChangesRoundTripThroughBackupData() {
         val changes = listOf(
-            PendingLibraryChange(LibraryChangeKind.LIKE, "song", "LIKE", "video", "account", "profile"),
+            PendingLibraryChange(
+                LibraryChangeKind.LIKE, "song", "LIKE", "video", "account", "profile",
+                title = "Song", subtitle = "Artist", thumbnailUrl = "cover.jpg",
+            ),
             PendingLibraryChange(LibraryChangeKind.RELEASE, "album", "true", "playlist", null),
         )
 

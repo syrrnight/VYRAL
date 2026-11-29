@@ -1575,4 +1575,9 @@
     <string name="source_requires_original_app">แหล่งนี้รับเฉพาะการอนุญาตจากแอปอย่างเป็นทางการของตน</string>
     <string name="app_icon_black_on_white">ดำบนพื้นขาว</string>
     <string name="app_icon_white_on_black">ขาวบนพื้นดำ</string>
+  <string name="navigation_bar_size">ขนาดแถบนำทาง</string>
+  <string name="navigation_bar_size_subtitle">เพิ่มขนาดแถบนำทางด้านล่าง</string>
+  <string name="mini_player_size">ขนาดเครื่องเล่นขนาดเล็ก</string>
+  <string name="mini_player_size_subtitle">เพิ่มขนาดเครื่องเล่นขนาดเล็ก</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

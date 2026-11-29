@@ -1555,4 +1555,9 @@
     <string name="source_requires_original_app">Bu kaynak yalnızca kendi resmi uygulamasından gelen yetkilendirmeyi kabul eder.</string>
     <string name="app_icon_black_on_white">Beyaz üzerinde siyah</string>
     <string name="app_icon_white_on_black">Siyah üzerinde beyaz</string>
+  <string name="navigation_bar_size">Gezinme çubuğu boyutu</string>
+  <string name="navigation_bar_size_subtitle">Alt gezinme çubuğunun boyutunu artır.</string>
+  <string name="mini_player_size">Mini oynatıcı boyutu</string>
+  <string name="mini_player_size_subtitle">Mini oynatıcının boyutunu artır.</string>
+  <string name="size_percent">%1$d%%</string>
 </resources>

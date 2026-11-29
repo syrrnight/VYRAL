@@ -446,6 +446,8 @@ object AppSettings {
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
+    val navigationBarScale = MutableStateFlow(1f)
+    val miniPlayerScale = MutableStateFlow(1f)
 
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
@@ -1094,6 +1096,8 @@ object AppSettings {
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
+        navigationBarScale.value = prefs.getFloat(KEY_NAVIGATION_BAR_SCALE, 1f).coerceIn(1f, 1.4f)
+        miniPlayerScale.value = prefs.getFloat(KEY_MINI_PLAYER_SCALE, 1f).coerceIn(1f, 1.4f)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
@@ -1550,6 +1554,18 @@ object AppSettings {
     fun setAppFont(value: AppFont) {
         appFont.value = value
         prefs.edit().putString(KEY_APP_FONT, value.name).apply()
+    }
+
+    fun setNavigationBarScale(value: Float) {
+        val scale = value.coerceIn(1f, 1.4f)
+        navigationBarScale.value = scale
+        prefs.edit().putFloat(KEY_NAVIGATION_BAR_SCALE, scale).apply()
+    }
+
+    fun setMiniPlayerScale(value: Float) {
+        val scale = value.coerceIn(1f, 1.4f)
+        miniPlayerScale.value = scale
+        prefs.edit().putFloat(KEY_MINI_PLAYER_SCALE, scale).apply()
     }
 
     fun setReduceAnimation(value: Boolean) {
@@ -2475,6 +2491,8 @@ object AppSettings {
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
+    private const val KEY_NAVIGATION_BAR_SCALE = "navigation_bar_scale"
+    private const val KEY_MINI_PLAYER_SCALE = "mini_player_scale"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_REPEAT_MODE = "repeat_mode"
