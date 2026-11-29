@@ -1,0 +1,116 @@
+name: Build desktop release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      build_code:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Desktop ${{ matrix.platform }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            arch: x86_64
+            runner: windows-2022
+          - platform: linux
+            arch: x86_64
+            runner: ubuntu-24.04
+          - platform: macos
+            arch: aarch64
+            runner: macos-15
+    env:
+      VERSION: ${{ inputs.version }}
+      BUILD_CODE: ${{ inputs.build_code }}
+      RUSTUP_TOOLCHAIN: '1.100.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check release metadata
+        shell: bash
+        run: |
+          version=$(awk -F '"' '/^version = "/ {print $2; exit}' app/desktop/Cargo.toml)
+          build_code=$(tr -d '\r\n' < app/desktop/build-code)
+          if [[ "$version" != "$VERSION" || "$build_code" != "$BUILD_CODE" ]]; then
+            echo 'Desktop Cargo version or build code does not match the release.' >&2
+            exit 1
+          fi
+
+      - name: Set up Rust
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libdbus-1-dev libgtk-3-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev
+
+      - name: Package Windows MSI and portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wixParameters = @{}
+          if ($env:WIX -and (Test-Path (Join-Path $env:WIX 'bin/candle.exe'))) {
+            $wixParameters.WixDirectory = Join-Path $env:WIX 'bin'
+          }
+          & ./app/desktop/windows/build-msi.ps1 @wixParameters
+          $exe = Get-Item app/desktop/target/release/aveu.exe
+          $expected = $env:VERSION + '.' + $env:BUILD_CODE
+          if ($exe.VersionInfo.FileVersionRaw.ToString() -ne $expected -or $exe.VersionInfo.ProductVersionRaw.ToString() -ne $expected) {
+            throw "Expected Windows file and product versions $expected."
+          }
+          New-Item -ItemType Directory release-assets | Out-Null
+          Copy-Item "app/desktop/target/aveu-setup-$env:VERSION.msi" release-assets/
+          $files = @($exe.FullName, 'app/desktop/windows/portable.txt', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+          Compress-Archive -LiteralPath $files -DestinationPath "release-assets/aveu-portable-$env:VERSION.zip"
+
+      - name: Package Linux installer and portable archives
+        if: runner.os == 'Linux'
+        run: |
+          mkdir release-assets
+          for kind in '' portable; do
+            archive=$(sh app/desktop/linux/package.sh "$kind")
+            cp "$archive" release-assets/
+          done
+
+      - name: Package macOS disk image and portable app
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.4'
+        run: |
+          cargo build --locked --release --manifest-path app/desktop/Cargo.toml
+          binary=app/desktop/target/release/aveu
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          mkdir -p release-assets "$stage/installed" "$stage/portable"
+          sh app/desktop/macos/bundle.sh "$binary" "$VERSION" "$stage/installed"
+          sh app/desktop/macos/bundle.sh "$binary" "$VERSION" "$stage/portable" portable
+          for kind in installed portable; do
+            app="$stage/$kind/aveu.app"
+            codesign --verify "$app"
+            [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist") == "$VERSION" ]]
+            [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist") == "$BUILD_CODE" ]]
+          done
+          ln -s /Applications "$stage/installed/Applications"
+          hdiutil create -volname aveu -srcfolder "$stage/installed" -format UDZO "release-assets/aveu-setup-$VERSION-macos-aarch64.dmg"
+          ditto -c -k --keepParent "$stage/portable/aveu.app" "release-assets/aveu-portable-$VERSION-macos-aarch64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error

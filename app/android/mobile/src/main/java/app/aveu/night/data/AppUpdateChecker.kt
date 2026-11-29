@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -63,6 +64,7 @@ object AppUpdateChecker {
         "https://api.github.com/repos/syrrnight/aveu/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val releaseTag = Regex("[vV]?[0-9]+(?:\\.[0-9]+){0,2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?")
 
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available = _available.asStateFlow()
@@ -91,35 +93,50 @@ object AppUpdateChecker {
             val body = Http.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.string()
             } ?: return@runCatching
-            val payload = json.parseToJsonElement(body)
-            val release = if (nightly) {
-                (payload as? JsonArray)
-                    ?.firstNotNullOfOrNull { entry ->
-                        val candidate = entry as? JsonObject ?: return@firstNotNullOfOrNull null
-                        candidate.takeIf { it["prerelease"]?.jsonPrimitive?.booleanOrNull == true }
-                    }
-            } else {
-                payload as? JsonObject
-            } ?: return@runCatching
-            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
-            val notes = release["body"]?.jsonPrimitive?.contentOrNull
-            val latest = tag.removePrefix("v")
-            if (isNewer(latest, BuildConfig.VERSION_NAME, allowNightly = nightly)) {
-                _available.value = UpdateInfo(
-                    version = latest,
-                    releaseUrl = url,
-                    apkUrl = asset?.url,
-                    apkSha256 = asset?.sha256,
-                    apkSize = asset?.size,
-                    notes = notes,
-                )
-            } else {
-                _available.value = null
-            }
+            _available.value = selectUpdate(
+                payload = json.parseToJsonElement(body),
+                currentVersion = BuildConfig.VERSION_NAME,
+                supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                apkPrefix = BuildConfig.UPDATE_APK_PREFIX,
+                includeNightly = nightly,
+            )
         }
     }
+
+    internal fun selectUpdate(
+        payload: JsonElement,
+        currentVersion: String,
+        supportedAbis: List<String>,
+        apkPrefix: String,
+        includeNightly: Boolean,
+    ): UpdateInfo? {
+        val releases = when (payload) {
+            is JsonArray -> payload.filterIsInstance<JsonObject>()
+            is JsonObject -> listOf(payload)
+            else -> emptyList()
+        }
+        var best: UpdateInfo? = null
+        for (release in releases) {
+            if (release["draft"]?.jsonPrimitive?.booleanOrNull == true) continue
+            if (!includeNightly && release["prerelease"]?.jsonPrimitive?.booleanOrNull == true) continue
+            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: continue
+            if (!releaseTag.matches(tag)) continue
+            val version = tag.removePrefix("v").removePrefix("V")
+            if (!isNewer(version, best?.version ?: currentVersion)) continue
+            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: continue
+            val asset = selectUpdateApk(release, supportedAbis, apkPrefix) ?: continue
+            best = UpdateInfo(
+                version = version,
+                releaseUrl = url,
+                apkUrl = asset.url,
+                apkSha256 = asset.sha256,
+                apkSize = asset.size,
+                notes = release["body"]?.jsonPrimitive?.contentOrNull,
+            )
+        }
+        return best
+    }
+
 
     /**
      * Wipes any APK left over from a previous run. Called once at cold start
@@ -131,21 +148,6 @@ object AppUpdateChecker {
         File(context.cacheDir, CACHE_SUBDIR).listFiles()?.forEach { it.delete() }
     }
 
-    /**
-     * One release carries the phone app and the TV app, each as a universal
-     * APK plus per-ABI splits:
-     *
-     *     aveu-v1.8.apk     aveu-v1.8_arm64-v8a.apk     ...
-     *     aveu-tv-v1.8.apk   aveu-tv-v1.8_arm64-v8a.apk   ...
-     *
-     * so this app's APKs are the ones named with its own
-     * [BuildConfig.UPDATE_APK_PREFIX] — "aveu-" never matches a TV file,
-     * since the prefix ends at the hyphen. The universal build (no `_ABI`
-     * suffix) is taken first, as it installs anywhere; failing that, the split
-     * for this device's ABI. A release with neither leaves
-     * [UpdateInfo.apkUrl] null and the UI falls back to opening the releases
-     * page.
-     */
     /**
      * Pick this device's APK: its own ABI split first, then the universal file.
      * Every asset's published digest and size travel with it so the download
@@ -163,6 +165,7 @@ object AppUpdateChecker {
                 val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val ours = name.startsWith(prefix, ignoreCase = true) &&
                     name.endsWith(".apk", ignoreCase = true) &&
+                    (prefix != "aveu-" || !name.startsWith("aveu-tv-", ignoreCase = true)) &&
                     asset["state"]?.jsonPrimitive?.contentOrNull == "uploaded"
                 if (!ours) return@mapNotNull null
                 val digest = asset["digest"]?.jsonPrimitive?.contentOrNull
@@ -178,7 +181,7 @@ object AppUpdateChecker {
                 ?.let { return it }
         }
         return apks.firstOrNull { asset ->
-            asset.name.substringBeforeLast('.').substringAfter(prefix).none { it == '_' }
+            asset.name.substringBeforeLast('.').drop(prefix.length).none { it == '_' }
         }
     }
 
@@ -336,7 +339,7 @@ object AppUpdateChecker {
      * the tag it was testing toward. Without this, a beta and the release it
      * matches compare equal and testers never get nudged onto the real build.
      */
-    private fun isNewer(latest: String, current: String, allowNightly: Boolean = false): Boolean {
+    private fun isNewer(latest: String, current: String): Boolean {
         val l = parseVersion(latest)
         val c = parseVersion(current)
         for (i in 0 until maxOf(l.parts.size, c.parts.size)) {
@@ -346,7 +349,7 @@ object AppUpdateChecker {
         }
         if (l.preRelease == c.preRelease) return false
         if (l.preRelease == null) return c.preRelease != null
-        if (c.preRelease == null) return allowNightly
+        if (c.preRelease == null) return false
         return comparePreRelease(l.preRelease, c.preRelease) > 0
     }
 

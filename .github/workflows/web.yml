@@ -54,7 +54,7 @@ jobs:
         run: pnpm test
 
       - name: Build
-        run: pnpm build
+        run: pnpm --filter @aveu/app build
 
       - name: Build the public website
         working-directory: website

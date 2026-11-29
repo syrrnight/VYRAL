@@ -62,22 +62,8 @@ val listenTogetherBackupServer: String = (
         ?: "https://aveu-listen-together.onrender.com"
     ).trim().trimEnd('/')
 
-/*
- * Bump this by hand before cutting each sideloaded test build ("beta2",
- * "beta3", ...) and blank it out before cutting the real release. Marks the
- * versionName below as a pre-release: AppUpdateChecker.isNewer() treats any
- * "-suffix" as older than a clean release of the same number, so testers
- * still get the update prompt once the matching tag is actually published.
- *
- * Applied to release builds as well as debug ones, and that is the whole
- * point of it. A sideloaded beta is a *release* build — signed with the real
- * key, installed over the real package — so leaving the marker off it is
- * exactly the case that strands a tester: their build calls itself 1.6.1,
- * the published 1.6.1 then matches it, isNewer() says no, and no prompt ever
- * comes. Blanking this line is the one step that turns a beta into a release,
- * so it is the one place to get right.
- */
-val betaSuffix = ""
+// See the root build.gradle.kts for the app version and beta suffix.
+val betaSuffix = rootProject.extra["aveuBetaSuffix"] as String
 
 android {
     namespace = "app.aveu.night"
@@ -100,8 +86,8 @@ android {
         // Haze falls back to a translucent scrim below that.
         minSdk = 26
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.0.0"
+        versionCode = rootProject.extra["aveuVersionCode"] as Int
+        versionName = rootProject.extra["aveuVersionName"] as String
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

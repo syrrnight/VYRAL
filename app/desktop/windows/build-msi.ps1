@@ -23,7 +23,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $WixDirectory 'candle.exe'))) {
 }
 
 $binDir = Join-Path $appRoot 'target\release'
-& cargo build --release --manifest-path $manifest
+& cargo build --locked --release --manifest-path $manifest
 if ($LASTEXITCODE -ne 0) {
     throw "cargo build failed with exit code $LASTEXITCODE."
 }

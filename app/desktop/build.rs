@@ -1,10 +1,10 @@
-const VERSION_CODE: u64 = 7;
-
 fn main() {
+    println!("cargo:rerun-if-changed=build-code");
     println!("cargo:rerun-if-changed=../../core/shared-rust/assets/icon/icon.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let v: Vec<u64> = env!("CARGO_PKG_VERSION").split('.').map(|n| n.parse().unwrap_or(0)).collect();
-        let packed = (v[0] << 48) | (v[1] << 32) | (v[2] << 16) | VERSION_CODE;
+        let build_code: u16 = include_str!("build-code").trim().parse().expect("invalid desktop build code");
+        let packed = (v[0] << 48) | (v[1] << 32) | (v[2] << 16) | u64::from(build_code);
         winresource::WindowsResource::new()
             .set_icon("../../core/shared-rust/assets/icon/icon.ico")
             .set_version_info(winresource::VersionInfo::FILEVERSION, packed)

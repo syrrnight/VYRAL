@@ -46,6 +46,9 @@ for (const [browser, folder] of Object.entries(builds)) {
   for (const file of filesUnder(root)) {
     entries[`${parent}/${relative(root, file).split(sep).join('/')}`] = readFileSync(file);
   }
+  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+    entries[`${parent}/${file}`] = readFileSync(new URL(`../../../../${file}`, import.meta.url));
+  }
   const name = `${parent}.zip`;
   writeFileSync(join(target, name), zipSync(entries, { level: 9 }));
   files[browser] = name;

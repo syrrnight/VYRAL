@@ -27,3 +27,11 @@ Run the commands for the parts you touched. Use `gradlew.bat` in PowerShell.
 | Public website | Repository root | `node website/build.mjs` |
 
 For Listen Together development, `npm start` runs the Node server and `npm run dev:worker` runs the Cloudflare Worker locally. Keep local credentials, packaged binaries, and reference archives out of pull requests.
+
+## Release builds
+
+Run **Release aveu** from the [Actions tab](https://github.com/syrrnight/aveu/actions/workflows/release.yml) on main. Enter the app version without a v prefix and a build code greater than the last published build. Before running it, set the desktop Cargo version and web app package version to match. Set the desktop build code in app/desktop/build-code. Keep the browser extension version at 1.0.0.
+
+The workflow builds Android mobile and TV, Windows and Linux x86-64, Apple Silicon macOS, and the web player. The 1.0.0 draft includes the original Chromium and Firefox extension ZIPs, which are prepared separately. Future releases build the web player using links to those same extension downloads. Review the draft release and its checksums before publishing. Use the same Android signing key for every update. GitHub Actions reads it from the repository signing secrets.
+
+Published stable releases are the update feed for Android and desktop. The web player is distributed as a static archive. The macOS build is ad hoc signed and requires macOS 13.4 or later.

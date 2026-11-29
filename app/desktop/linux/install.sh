@@ -49,7 +49,11 @@ if [ -n "$missing" ] || [ "$appindicator" = 0 ] || [ "$video_needed" = yes ]; th
     [ "$(id -u)" = 0 ] || sudo=sudo
     echo "Installing the libraries aveu needs${missing:+ ($missing)}"
     if command -v apt-get >/dev/null; then
-        $sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 libasound2 ffmpeg
+        gtk=libgtk-3-0
+        alsa=libasound2
+        if apt-cache show libgtk-3-0t64 >/dev/null 2>&1; then gtk=libgtk-3-0t64; fi
+        if apt-cache show libasound2t64 >/dev/null 2>&1; then alsa=libasound2t64; fi
+        $sudo apt-get install -y libwebkit2gtk-4.1-0 "$gtk" libayatana-appindicator3-1 "$alsa" ffmpeg
     elif command -v dnf >/dev/null; then
         $sudo dnf install -y webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 alsa-lib ffmpeg-free
     elif command -v pacman >/dev/null; then

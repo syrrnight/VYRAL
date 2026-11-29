@@ -4,7 +4,7 @@ set -e
 bin=$1
 version=$2
 out=$3
-kind=$4
+kind=${4-}
 [ -n "$bin" ] && [ -n "$version" ] && [ -n "$out" ] || { echo "usage: $0 <binary> <version> <out dir>"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 icon="$here/../../../core/shared-rust/assets/icon/icon.png"
@@ -15,7 +15,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/aveu"
 cp "$here/../../../LICENSE" "$here/../../../THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
 chmod 755 "$app/Contents/MacOS/aveu"
-sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
+build_code=$(cat "$here/../build-code")
+sed "s/@VERSION@/$version/g; s/@BUILD_CODE@/$build_code/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

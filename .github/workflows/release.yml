@@ -1,0 +1,173 @@
+name: Release aveu
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without the v prefix
+        type: string
+        required: true
+        default: '1.0.0'
+      build_code:
+        description: Build code (increase for each release)
+        type: string
+        required: true
+        default: '1'
+      publish:
+        description: Publish after all packages pass verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aveu-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      BUILD_CODE: ${{ inputs.build_code }}
+    steps:
+      - name: Check version and build code
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run the release workflow from main."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Use a stable version such as 1.0.0."
+            exit 1
+          fi
+          if ! [[ "$BUILD_CODE" =~ ^[1-9][0-9]{0,4}$ ]] || (( BUILD_CODE > 65535 )); then
+            echo "::error::Build code must be between 1 and 65535."
+            exit 1
+          fi
+
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if [[ -n "$previous" ]]; then
+            if [[ "$previous" == "v$VERSION" || "$(printf '%s\n' "$previous" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ]]; then
+              echo "::error::Release version must be newer than $previous."
+              exit 1
+            fi
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$RUNNER_TEMP"
+            previous_code="$(jq -er '.buildCode | numbers' "$RUNNER_TEMP/release-info.json")"
+            if (( BUILD_CODE <= previous_code )); then
+              echo "::error::Build code must be greater than $previous_code."
+              exit 1
+            fi
+          fi
+
+  android:
+    needs: validate
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ inputs.version }}
+      build_code: ${{ inputs.build_code }}
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+
+  desktop:
+    needs: validate
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ inputs.version }}
+      build_code: ${{ inputs.build_code }}
+
+  web:
+    needs: validate
+    uses: ./.github/workflows/web-release.yml
+    with:
+      version: ${{ inputs.version }}
+
+  release:
+    needs: [android, desktop, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      BUILD_CODE: ${{ inputs.build_code }}
+      PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble and verify release files
+        run: |
+          mkdir release
+          collect() {
+            local asset="artifacts/$1/$2"
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing release asset $asset"
+              return 1
+            fi
+            cp -- "$asset" release/
+          }
+
+          for app in aveu aveu-tv; do
+            collect android-release "$app-v$VERSION.apk"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              collect android-release "$app-v${VERSION}_$abi.apk"
+            done
+          done
+
+          collect release-desktop-windows-x86_64 "aveu-setup-$VERSION.msi"
+          collect release-desktop-windows-x86_64 "aveu-portable-$VERSION.zip"
+          collect release-desktop-linux-x86_64 "aveu-$VERSION-linux-x86_64.tar.gz"
+          collect release-desktop-linux-x86_64 "aveu-portable-$VERSION-linux-x86_64.tar.gz"
+          collect release-desktop-macos-aarch64 "aveu-setup-$VERSION-macos-aarch64.dmg"
+          collect release-desktop-macos-aarch64 "aveu-portable-$VERSION-macos-aarch64.zip"
+          collect release-web "aveu-web-$VERSION.zip"
+          if [[ "$VERSION" == 1.0.0 ]]; then
+            tag="v$VERSION"
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+              jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
+            for browser in chromium firefox; do
+              asset="aveu-extension-$browser-$VERSION.zip"
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir release
+              unzip -p "release/$asset" manifest.json | jq -e --arg version "$VERSION" '.version == $version'
+            done
+          fi
+
+          jq -n --arg version "$VERSION" --argjson buildCode "$BUILD_CODE" --arg commit "$GITHUB_SHA" \
+            '{version: $version, buildCode: $buildCode, commit: $commit}' > release/release-info.json
+          (cd release && sha256sum -- * > SHA256SUMS)
+
+      - name: Create GitHub release
+        run: |
+          tag="v$VERSION"
+          if [[ "$VERSION" == 1.0.0 ]]; then
+            assets=()
+            for path in release/*; do
+              [[ "$path" != release/aveu-extension-* ]] && assets+=("$path")
+            done
+            gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" \
+              --draft --target "$GITHUB_SHA" --title "aveu $VERSION" --generate-notes \
+              --notes "Build $BUILD_CODE. SHA256SUMS contains the checksums for all downloads."
+          fi
+
+          expected="$(find release -maxdepth 1 -type f | wc -l)"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,targetCommitish |
+            jq -e --arg commit "$GITHUB_SHA" --argjson expected "$expected" \
+              '.isDraft and .targetCommitish == $commit and (.assets | length) == $expected'
+
+          if [[ "$PUBLISH" == true ]]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url
