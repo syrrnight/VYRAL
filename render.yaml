@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: aveu-listen-together
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: core/listen-together
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    numInstances: 1

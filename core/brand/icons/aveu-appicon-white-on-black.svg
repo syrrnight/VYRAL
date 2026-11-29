@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+  <linearGradient id="symbol" x1="0.18" y1="0.04" x2="0.82" y2="0.98"><stop stop-color="#FFFFFF"/><stop offset="0.58" stop-color="#F7F7F7"/><stop offset="1" stop-color="#EAEAEA"/></linearGradient>
+  <radialGradient id="whiteBg" cx="0.28" cy="0.16" r="0.95"><stop stop-color="#FFFFFF"/><stop offset="0.72" stop-color="#FCFCFC"/><stop offset="1" stop-color="#F0F0F0"/></radialGradient>
+  <radialGradient id="darkBg" cx="0.28" cy="0.14" r="0.95"><stop stop-color="#202020"/><stop offset="0.62" stop-color="#141414"/><stop offset="1" stop-color="#090909"/></radialGradient>
+  <radialGradient id="whiteGlow" cx="0.23" cy="0.12" r="0.85"><stop stop-color="#FFFFFF" stop-opacity="0.34"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+  <radialGradient id="darkGlow" cx="0.23" cy="0.12" r="0.85"><stop stop-color="#FFFFFF" stop-opacity="0.09"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+  <filter id="lift" x="-0.35" y="-0.25" width="1.7" height="1.8" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="12" stdDeviation="17" flood-color="#000000" flood-opacity="0.26"/></filter>
+  <path id="shape" d="M512 128C592 222 728 335 728 501C728 661 627 796 512 842C397 796 296 661 296 501C296 389 357 294 444 213C436 317 487 356 521 411C555 350 562 258 512 128Z M512 722C450 689 411 630 411 566C411 501 459 440 499 402C490 469 520 507 548 538C579 498 579 461 565 420C623 477 632 542 610 597C591 651 554 697 512 722Z" fill-rule="evenodd" clip-rule="evenodd"/>
+  <clipPath id="tileClip" clipPathUnits="userSpaceOnUse"><path d="M0 218C0 97.6 97.6 0 218 0h588c120.4 0 218 97.6 218 218v588c0 120.4-97.6 218-218 218H218C97.6 1024 0 926.4 0 806Z"/></clipPath>
+</defs>
+  <path d="M0 218C0 97.6 97.6 0 218 0h588c120.4 0 218 97.6 218 218v588c0 120.4-97.6 218-218 218H218C97.6 1024 0 926.4 0 806Z" fill="url(#darkBg)"/>
+  <g clip-path="url(#tileClip)"><rect width="1024" height="1024" fill="url(#darkGlow)"/></g>
+  <g transform="translate(0 27) translate(512 512) scale(1.12 .96) translate(-512 -512)"><use href="#shape" fill="url(#symbol)" filter="url(#lift)"/></g>
+</svg>

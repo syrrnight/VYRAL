@@ -1,0 +1,15 @@
+/work/
+/android/
+/desktop/
+/SourceMobile/
+/SourceDesktop/
+/*.zip
+**/build/
+**/.gradle/
+**/.kotlin/
+**/.cxx/
+**/node_modules/
+**/.wrangler/
+/core/brand/fonts/local/
+/app/web/app/public/local-fonts/
+/website/dist/
