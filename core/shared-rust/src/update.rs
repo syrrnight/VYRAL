@@ -95,15 +95,32 @@ pub fn clean_portable() {
 }
 
 pub fn newer(a: &str, b: &str) -> bool {
-    let parse = |v: &str| v.trim_start_matches('v').split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    let (a, b) = (parse(a), parse(b));
+    fn parse(version: &str) -> (Vec<u64>, Option<&str>) {
+        let version = version.trim_start_matches('v');
+        let version = version.split_once('+').map_or(version, |(core, _)| core);
+        let (core, prerelease) = version.split_once('-').map_or((version, None), |(core, pre)| (core, Some(pre)));
+        (core.split('.').map(|part| part.parse().unwrap_or(0)).collect(), prerelease)
+    }
+
+    fn prerelease_key(part: &str) -> (bool, u64, &str) {
+        match part.parse() {
+            Ok(number) => (false, number, ""),
+            Err(_) => (true, 0, part),
+        }
+    }
+
+    let ((a, a_pre), (b, b_pre)) = (parse(a), parse(b));
     for i in 0..a.len().max(b.len()) {
         let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
         if x != y {
             return x > y;
         }
     }
-    false
+    match (a_pre, b_pre) {
+        (None, Some(_)) => true,
+        (Some(a), Some(b)) => a.split('.').map(prerelease_key).cmp(b.split('.').map(prerelease_key)).is_gt(),
+        _ => false,
+    }
 }
 
 impl Updater {
@@ -427,5 +444,13 @@ mod tests {
         assert!(!newer("v0.2.7", "0.2.7"));
         assert!(!newer("v0.2.6", "0.2.7"));
         assert!(!newer("", "0.2.7"));
+    }
+
+    #[test]
+    fn nightly_promotes_to_matching_stable_without_downgrading() {
+        assert!(!newer("v1.0.1", "1.0.2-nightly.1"));
+        assert!(newer("v1.0.2", "1.0.2-nightly.1"));
+        assert!(newer("v1.0.2-nightly.10", "1.0.2-nightly.9"));
+        assert!(!newer("v1.0.2-nightly.10", "1.0.2"));
     }
 }

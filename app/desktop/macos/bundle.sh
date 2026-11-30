@@ -2,7 +2,7 @@
 set -e
 
 bin=$1
-version=$2
+version=${2%%-*}
 out=$3
 kind=${4-}
 [ -n "$bin" ] && [ -n "$version" ] && [ -n "$out" ] || { echo "usage: $0 <binary> <version> <out dir>"; exit 1; }

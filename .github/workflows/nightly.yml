@@ -1,0 +1,153 @@
+name: Nightly aveu
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aveu-release
+  queue: max
+
+jobs:
+  prepare:
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+      build_code: ${{ steps.version.outputs.build_code }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the merged commit and assign a version
+        id: version
+        shell: bash
+        run: |
+          # Signing can only use a commit that is already part of the trusted base branch.
+          if ! [[ "$MERGE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$MERGE_COMMIT" HEAD; then
+            echo "::error::Pull request commit is not on main."
+            exit 1
+          fi
+
+          stable="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if ! [[ "$stable" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a stable app tag such as v1.0.0."
+            exit 1
+          fi
+          next_patch="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+          if ! git merge-base --is-ancestor "refs/tags/$stable" "$MERGE_COMMIT"; then
+            echo "This merge predates the current stable build $stable."
+            exit 0
+          fi
+
+          version="$next_patch-nightly.$GITHUB_RUN_NUMBER"
+          gh release download "$stable" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$RUNNER_TEMP"
+          stable_code="$(jq -er '.buildCode | select(type == "number" and floor == . and . >= 1 and . <= 65535)' "$RUNNER_TEMP/release-info.json")"
+          build_code=$((stable_code + GITHUB_RUN_NUMBER))
+          if (( build_code > 65535 )); then
+            echo "::error::The nightly build code exceeds the desktop release limit."
+            exit 1
+          fi
+
+          printf 'commit=%s\nversion=%s\nbuild_code=%s\n' "$MERGE_COMMIT" "$version" "$build_code" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    uses: ./.github/workflows/android.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
+      version: ${{ needs.prepare.outputs.version }}
+      build_code: ${{ needs.prepare.outputs.build_code }}
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+
+  desktop:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    uses: ./.github/workflows/desktop.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
+      version: ${{ needs.prepare.outputs.version }}
+      build_code: ${{ needs.prepare.outputs.build_code }}
+      nightly: true
+
+  web:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    uses: ./.github/workflows/web-release.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
+      version: ${{ needs.prepare.outputs.version }}
+      nightly: true
+
+  publish:
+    needs: [prepare, android, desktop, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
+      MERGE_COMMIT: ${{ needs.prepare.outputs.commit }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Verify packages and publish the prerelease
+        shell: bash
+        run: |
+          mkdir release
+          for app in aveu aveu-tv; do
+            for suffix in "" _arm64-v8a _armeabi-v7a _x86_64; do
+              cp "artifacts/android-release/$app-v$VERSION$suffix.apk" release/
+            done
+          done
+          cp "artifacts/release-desktop-windows-x86_64/aveu-portable-$VERSION.zip" release/
+          cp "artifacts/release-desktop-linux-x86_64/aveu-portable-$VERSION-linux-x86_64.tar.gz" release/
+          cp "artifacts/release-desktop-macos-aarch64/aveu-portable-$VERSION-macos-aarch64.zip" release/
+          cp "artifacts/release-web/aveu-web-$VERSION.zip" release/
+
+          for asset in release/*; do test -s "$asset"; done
+          jq -n --arg version "$VERSION" --argjson buildCode "$BUILD_CODE" --arg commit "$MERGE_COMMIT" \
+            '{version: $version, buildCode: $buildCode, commit: $commit}' > release/release-info.json
+          (cd release && sha256sum -- * > SHA256SUMS)
+
+          tag="v$VERSION"
+          notes="Nightly build $BUILD_CODE from merged pull request #$PR_NUMBER."
+          existing="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish 2>/dev/null || true)"
+          if [[ -z "$existing" ]]; then
+            gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" \
+              --draft --prerelease --latest=false --target "$MERGE_COMMIT" \
+              --title "aveu $VERSION" --notes "$notes"
+          else
+            jq -e --arg commit "$MERGE_COMMIT" '.isPrerelease and .targetCommitish == $commit' <<< "$existing"
+            if [[ "$(jq -r .isDraft <<< "$existing")" == false ]]; then
+              echo "This nightly is already published."
+              exit 0
+            fi
+            gh release upload "$tag" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,targetCommitish |
+            jq -e --arg commit "$MERGE_COMMIT" '.isDraft and .isPrerelease and .targetCommitish == $commit and (.assets | length) == 14'
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
