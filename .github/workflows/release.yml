@@ -138,7 +138,9 @@ jobs:
             for browser in chromium firefox; do
               asset="aveu-extension-$browser-$VERSION.zip"
               gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir release
-              unzip -p "release/$asset" manifest.json | jq -e --arg version "$VERSION" '.version == $version'
+              manifest=$(unzip -Z1 "release/$asset" | grep -E '(^|/)manifest\.json$')
+              unzip -p "release/$asset" "$manifest" |
+                jq -e --arg version "$VERSION" '.version == $version and .manifest_version == 3'
             done
           fi
 
