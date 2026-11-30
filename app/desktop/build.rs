@@ -6,9 +6,13 @@ fn main() {
         link_macos_clang_runtime();
     }
     if target_os.as_deref() == Ok("windows") {
-        let v: Vec<u64> = env!("CARGO_PKG_VERSION").split('.').map(|n| n.parse().unwrap_or(0)).collect();
+        let [major, minor, patch] = [
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            env!("CARGO_PKG_VERSION_MINOR"),
+            env!("CARGO_PKG_VERSION_PATCH"),
+        ].map(|part| u64::from(part.parse::<u16>().expect("invalid Windows version component")));
         let build_code: u16 = include_str!("build-code").trim().parse().expect("invalid desktop build code");
-        let packed = (v[0] << 48) | (v[1] << 32) | (v[2] << 16) | u64::from(build_code);
+        let packed = (major << 48) | (minor << 32) | (patch << 16) | u64::from(build_code);
         winresource::WindowsResource::new()
             .set_icon("../../core/shared-rust/assets/icon/icon.ico")
             .set_version_info(winresource::VersionInfo::FILEVERSION, packed)

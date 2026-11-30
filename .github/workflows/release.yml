@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: aveu-release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   validate:
@@ -59,6 +59,25 @@ jobs:
             previous_code="$(jq -er '.buildCode | numbers' "$RUNNER_TEMP/release-info.json")"
             if (( BUILD_CODE <= previous_code )); then
               echo "::error::Build code must be greater than $previous_code."
+              exit 1
+            fi
+          fi
+
+          # A stable install must also upgrade users who installed a nightly.
+          latest_nightly="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and (.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]+$"))) | .tag_name' |
+            sort -V | tail -1)"
+          if [[ -n "$latest_nightly" ]]; then
+            nightly_base="${latest_nightly%%-nightly.*}"
+            if [[ "$(printf '%s\n' "$nightly_base" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ]]; then
+              echo "::error::Release version must be at least $nightly_base to upgrade $latest_nightly."
+              exit 1
+            fi
+            nightly_dir="$(mktemp -d)"
+            gh release download "$latest_nightly" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$nightly_dir"
+            nightly_code="$(jq -er '.buildCode | numbers' "$nightly_dir/release-info.json")"
+            if (( BUILD_CODE <= nightly_code )); then
+              echo "::error::Build code must be greater than nightly build $nightly_code ($latest_nightly)."
               exit 1
             fi
           fi

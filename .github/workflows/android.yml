@@ -21,6 +21,9 @@ on:
       build_code:
         type: string
         required: true
+      commit:
+        description: Merged commit to build
+        type: string
     secrets:
       KEYSTORE_BASE64:
         required: true
@@ -50,6 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
 
       - name: Set up JDK 17
