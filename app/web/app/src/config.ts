@@ -5,6 +5,8 @@ const EXTENSION_RELEASE_URL = `https://github.com/syrrnight/aveu/releases/downlo
 export const config = {
   /** Pinned in development by the manifest `key` (web/extension/wxt.config.ts). */
   chromiumExtensionId: import.meta.env.VITE_EXTENSION_ID_CHROMIUM || DEV_EXTENSION_ID,
+  firefoxStoreBuild: import.meta.env.VITE_FIREFOX_STORE_BUILD === '1',
+  firefoxStoreUrl: import.meta.env.VITE_FIREFOX_STORE_URL,
   /** The one-time browser extension release, used when no local packages are published. */
   extensionReleaseVersion: EXTENSION_RELEASE_VERSION,
   extensionChromeUrl:

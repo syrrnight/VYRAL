@@ -43,6 +43,12 @@ class BotguardService {
 
   private async setup(): Promise<void> {
     this.dispose();
+    const bridge = getBridge();
+    if (!bridge) throw new Error('BotGuard needs the extension to request an integrity token');
+    const { capabilities } = await bridge.call('ping', {});
+    if (!capabilities.includes('yt.stats') && !capabilities.includes('yt.attestation')) {
+      throw new Error('YouTube playback verification is disabled in the aveu extension.');
+    }
     const [{ buildURL, GOOG_API_KEY }, { BotGuardClient, parseChallengeData }, { WebPoMinter }] = await Promise.all([
       import('bgutils-js/utils'),
       import('bgutils-js/botguard'),
@@ -81,8 +87,6 @@ class BotguardService {
 
     const webPoSignalOutput: WebPoSignalOutput = [];
     const botguardResponse = await this.client.snapshot({ webPoSignalOutput });
-    const bridge = getBridge();
-    if (!bridge) throw new Error('BotGuard needs the extension to request an integrity token');
     const integrityResponse = await bridge.call('yt.fetch', {
       url: buildURL('GenerateIT', true),
       method: 'POST',

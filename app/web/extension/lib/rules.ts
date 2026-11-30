@@ -30,7 +30,7 @@ function impersonate(origin: string): HeaderInfo[] {
 }
 
 /** Rule ids 1–99 are this module's; it replaces all of them on every install and startup. */
-export function youtubeRules(initiatorDomains: string[]): Rule[] {
+export function youtubeRules(initiatorDomains: string[], allowOrigin = '*'): Rule[] {
   const rule = (
     id: number,
     urlFilter: string,
@@ -44,7 +44,7 @@ export function youtubeRules(initiatorDomains: string[]): Rule[] {
     action: {
       type: 'modifyHeaders',
       ...(requestHeaders && { requestHeaders }),
-      responseHeaders: CORS_RESPONSE,
+      responseHeaders: allowOrigin === '*' ? CORS_RESPONSE : [set('Access-Control-Allow-Origin', allowOrigin), CORS_RESPONSE[1]!],
     },
   });
 
@@ -72,10 +72,10 @@ export function initiatorDomainsFor(origins: string[]): string[] {
   return [...new Set(origins.map((o) => new URL(o).hostname))];
 }
 
-export async function installRules(origins: string[]): Promise<void> {
+export async function installRules(origins: string[], allowOrigin?: string): Promise<void> {
   await browser.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: RULE_IDS,
-    addRules: youtubeRules(initiatorDomainsFor(origins)),
+    addRules: youtubeRules(initiatorDomainsFor(origins), allowOrigin),
   });
 }
 

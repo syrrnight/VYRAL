@@ -43,7 +43,10 @@ function forbidden(url: string): Error {
  *   the signature that produced it.
  */
 export async function ytFetch(request: YtFetchParams): Promise<HttpResponse> {
-  if (request.auth) return signedYtFetch(request);
+  return request.auth ? signedYtFetch(request) : anonymousYtFetch(request);
+}
+
+export async function anonymousYtFetch(request: YtFetchParams): Promise<HttpResponse> {
   if (!ALLOWED.some((pattern) => pattern.test(request.url))) throw forbidden(request.url);
   ruleReady ??= installExtensionFetchRule().catch((error: unknown) => {
     ruleReady = null;

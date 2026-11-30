@@ -11,7 +11,7 @@ const DEV_ORIGIN = 'http://localhost:5173';
  */
 export const SITE_ORIGINS: string[] = (
   process.env.AVEU_SITE_ORIGINS ??
-  (process.env.AVEU_STORE_BUILD === '1' ? '' : DEV_ORIGIN)
+  (process.env.AVEU_STORE_BUILD === '1' || process.env.AVEU_AMO_BUILD === '1' ? '' : DEV_ORIGIN)
 )
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))

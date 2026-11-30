@@ -1,4 +1,5 @@
 import './style.css';
+import { hasAttestationConsent, requestAttestationConsent } from '../../lib/amoConsent';
 import {
   BRIDGE_CHANNEL,
   BRIDGE_PROTOCOL,
@@ -12,6 +13,7 @@ import {
 } from '@aveu/shared/bridge';
 
 declare const __SITE_ORIGINS__: string[];
+declare const __AMO_BUILD__: boolean;
 
 /** The popup asks the background, like the page does, so both see one state. */
 async function call<M extends BridgeMethod>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
@@ -195,9 +197,21 @@ document.getElementById('version')!.textContent = `v${browser.runtime.getManifes
 const site = document.getElementById('site') as HTMLAnchorElement;
 site.href = __SITE_ORIGINS__[0] ?? '#';
 
-render();
-call('yt.authState', {})
-  .then(setYoutube)
-  .catch(() => list.replaceChildren(simpleRow('YouTube Music', 'Couldn’t read the session')));
-call('spotify.authState', {}).then(setSpotify).catch(() => undefined);
-call('discord.state', {}).then(setDiscord).catch(() => undefined);
+if (__AMO_BUILD__) {
+  const row = el('li', 'row problem');
+  const title = el('p', 'title', 'YouTube Music playback');
+  const details = el('p', 'detail', 'For longer playback, YouTube verifies your browser. Firefox lets you decide whether to share technical browser data with YouTube.');
+  const allow = button('Allow playback verification', () => {
+    void requestAttestationConsent().then((granted) => { allow.hidden = granted; });
+  });
+  row.append(title, details, allow);
+  list.replaceChildren(row);
+  void hasAttestationConsent().then((granted) => { allow.hidden = granted; });
+} else {
+  render();
+  call('yt.authState', {})
+    .then(setYoutube)
+    .catch(() => list.replaceChildren(simpleRow('YouTube Music', 'Couldn’t read the session')));
+  call('spotify.authState', {}).then(setSpotify).catch(() => undefined);
+  call('discord.state', {}).then(setDiscord).catch(() => undefined);
+}

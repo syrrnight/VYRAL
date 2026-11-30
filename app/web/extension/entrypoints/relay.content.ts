@@ -10,6 +10,7 @@ import {
 
 /** How long a dropped event port waits before reconnecting, while the page is visible. */
 const RECONNECT_MS = 2000;
+declare const __AMO_BUILD__: boolean;
 
 /**
  * Firefox has no externally_connectable for web pages, so this relays the
@@ -36,6 +37,8 @@ export default defineContentScript({
           window.postMessage(errorResponse(request.id, 'internal', String(error)), location.origin),
         );
     });
+
+    if (__AMO_BUILD__) return;
 
     let port: Browser.runtime.Port | null = null;
     const connect = () => {

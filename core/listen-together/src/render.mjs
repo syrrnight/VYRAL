@@ -25,6 +25,7 @@ import {
   removeMember,
   setConnected,
   snapshot,
+  statsResponse,
   validCode,
 } from "./core.mjs";
 
@@ -81,6 +82,18 @@ function identify(request, room) {
 
 const server = createServer(async (request, response) => {
   try {
+    const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+    if (request.method === "GET" && url.pathname === "/api/stats") {
+      const now = Date.now();
+      const listenerCounts = [];
+      for (const { party, sockets } of rooms.values()) {
+        if (isExpired(party, now)) continue;
+        listenerCounts.push(party.members.filter(({ memberId }) =>
+          Array.from(sockets.get(memberId) || []).some((socket) => socket.readyState === socket.OPEN)).length);
+      }
+      await sendResponse(response, statsResponse(listenerCounts));
+      return;
+    }
     const origin = request.headers.origin;
     if (!allowsBrowserOrigin(origin, allowedOrigins)) throw new PartyError(403, "origin_not_allowed", "This browser origin is not allowed.");
     if (origin) {
@@ -90,7 +103,6 @@ const server = createServer(async (request, response) => {
       response.setHeader("access-control-allow-headers", "Content-Type, Authorization");
     }
     if (request.method === "OPTIONS") { response.writeHead(204); response.end(); return; }
-    const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
     if (request.method === "GET" && url.pathname === "/healthz") { sendJson(response, { ok: true, service: "aveu Listen Together" }); return; }
     if (request.method === "GET" && url.pathname === "/api/time") { sendJson(response, { serverMs: Date.now() }); return; }
 
