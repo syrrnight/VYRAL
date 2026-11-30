@@ -23,10 +23,12 @@ import {
   removeMember,
   setConnected,
   snapshot,
+  statsResponse,
   validCode,
 } from "./core.mjs";
 
 const DIRECTORY_KEY = "listen-together";
+const STATS_TTL_MS = 30_000;
 
 function allowedOrigin(request, env) {
   const origin = request.headers.get("origin");
@@ -55,11 +57,15 @@ async function roomResponse(request, env, code) {
 export default {
   async fetch(request, env) {
     try {
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/api/stats") {
+        const directory = env.PARTY_DIRECTORY.getByName(DIRECTORY_KEY);
+        return statsResponse(await directory.listenerCounts());
+      }
       const cors = allowedOrigin(request, env);
       if (cors === false) return jsonResponse({ error: "origin_not_allowed", message: "This browser origin is not allowed." }, 403);
       if (request.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), request, env);
 
-      const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/healthz") {
         return withCors(jsonResponse({ ok: true, service: "aveu Listen Together" }), request, env);
       }
@@ -159,6 +165,26 @@ export class PartyDirectory extends DurableObject {
     delete this.state.rooms[code];
     await this.ctx.storage.put("directory", this.state);
   }
+
+  async listenerCounts() {
+    await this.ready;
+    const now = Date.now();
+    if (!this.statsSnapshot || now - this.statsSnapshot.updatedAtMs >= STATS_TTL_MS) {
+      this.statsSnapshot = { updatedAtMs: now, counts: this.#readListenerCounts(now) };
+    }
+    return this.statsSnapshot.counts;
+  }
+
+  async #readListenerCounts(now) {
+    const codes = Object.keys(this.state.rooms).filter((code) => now - this.state.rooms[code] < LIMITS.partyMaxAgeMs);
+    const counts = [];
+    // Cloudflare limits each request to six simultaneous outgoing connections.
+    for (let i = 0; i < codes.length; i += 6) {
+      const batch = codes.slice(i, i + 6).map((code) => this.env.PARTY_ROOMS.getByName(code).connectedListeners());
+      counts.push(...await Promise.all(batch));
+    }
+    return counts;
+  }
 }
 
 export class PartyRoom extends DurableObject {
@@ -231,6 +257,15 @@ export class PartyRoom extends DurableObject {
     await this.save();
     await this.schedule();
     return jsonResponse({ ok: true });
+  }
+
+  async connectedListeners() {
+    await this.ready;
+    if (!this.party || isExpired(this.party)) return 0;
+    const connected = new Set(this.ctx.getWebSockets()
+      .filter((socket) => socket.readyState === WebSocket.OPEN)
+      .map((socket) => socket.deserializeAttachment()?.memberId));
+    return this.party.members.filter((member) => connected.has(member.memberId)).length;
   }
 
   async connect(request) {

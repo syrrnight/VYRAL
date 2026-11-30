@@ -119,6 +119,26 @@ export default function ExtensionPage() {
   const forUpdate = DOWNLOADS.find((d) => d.browser === (installedBrowser ?? currentBrowser))!;
   const steps = DOWNLOADS.find((d) => d.browser === chosen)?.steps;
 
+  if (config.firefoxStoreBuild) {
+    return (
+      <div className={settingsUi.centered}>
+        <PageHeader title="aveu for Firefox" />
+        <div className={settingsUi.body}>
+          <p className={settingsUi.footer} aria-live="polite">
+            {status.state === 'checking' ? 'Checking Firefox…' : status.state === 'present' ? 'Firefox add-on connected.' : 'The Firefox add-on is required for YouTube Music playback.'}
+          </p>
+          {config.firefoxStoreUrl && (
+            <a className={settingsUi.inlineLink} href={config.firefoxStoreUrl}>View on Firefox Add-ons</a>
+          )}
+          <p className={settingsUi.footer}>
+            Use the aveu toolbar button to manage YouTube playback verification. This edition plays without an account.
+          </p>
+          <a className={settingsUi.inlineLink} href="/firefox-privacy.html">Firefox add-on privacy</a>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={settingsUi.centered}>
       <PageHeader title="aveu Extension" />

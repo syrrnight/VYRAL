@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_EXTENSION_ID_CHROMIUM?: string;
+  readonly VITE_FIREFOX_STORE_BUILD?: string;
+  readonly VITE_FIREFOX_STORE_URL?: string;
   readonly VITE_ANDROID_APP_URL?: string;
   readonly VITE_EXTENSION_CHROME_URL?: string;
   readonly VITE_EXTENSION_FIREFOX_URL?: string;

@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 const userAgent = "aveu Listen Together verification/1.0";
 const sockets = new Set();
 let base = process.env.AVEU_TEST_SERVER?.replace(/\/+$/, "");
+const checkStats = !base || process.env.AVEU_TEST_STATS === "1";
 let server;
 let code;
 let hostToken;
@@ -125,6 +126,16 @@ test("aveu preserves party REST and WebSocket behavior", async () => {
   assert.equal(hostWelcome.you.isHost, true);
   assert.equal(guestWelcome.you.isHost, false);
 
+  if (checkStats) {
+    const duplicate = openSocket(code, hostToken);
+    await nextFrame(duplicate, (frame) => frame.type === "welcome");
+    const stats = await fetch(`${base}/api/stats`, { headers: { origin: "null" } });
+    assert.equal(stats.status, 200);
+    assert.equal(stats.headers.get("access-control-allow-origin"), "*");
+    assert.deepEqual(await stats.json(), { connectedListeners: 2, activeRooms: 1 });
+    duplicate.close();
+  }
+
   const playing = nextFrame(guest, (frame) => frame.type === "state" && frame.playback.track?.videoId === "track-1");
   host.send(JSON.stringify({ type: "control", action: "setTrack", track: { videoId: "track-1", title: "Track one" } }));
   assert.equal((await playing).playback.track.videoId, "track-1");
@@ -153,4 +164,5 @@ test("aveu preserves party REST and WebSocket behavior", async () => {
   });
   assert.equal(left.status, 200);
   await remaining;
+  if (server) assert.deepEqual((await json("/api/stats")).body, { connectedListeners: 1, activeRooms: 1 });
 });

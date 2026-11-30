@@ -16,8 +16,10 @@ import { installRules } from '../lib/rules';
 import { authState, invalidateAccounts, isSessionCookie, selectChannel, setConnected } from '../lib/ytAuth';
 import * as spotify from '../lib/spotify';
 import { ytFetch } from '../lib/ytFetch';
+import { startAmoBridge } from '../lib/amoBridge';
 
 declare const __SITE_ORIGINS__: string[];
+declare const __AMO_BUILD__: boolean;
 
 /** Exact origins (port included) allowed to talk to the extension: the site's, and the popup's. */
 const ALLOWED_ORIGINS = new Set(__SITE_ORIGINS__);
@@ -233,6 +235,11 @@ function onCookieChanged({ cookie }: Browser.cookies.CookieChangeInfo): void {
 }
 
 export default defineBackground(() => {
+  if (__AMO_BUILD__) {
+    startAmoBridge(__SITE_ORIGINS__);
+    return;
+  }
+
   // Dynamic rules persist, but are rewritten on every install and startup so
   // an update that changes them never leaves stale ones behind.
   const refreshRules = () =>

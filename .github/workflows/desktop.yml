@@ -34,7 +34,7 @@ jobs:
             runner: ubuntu-24.04
           - platform: macos
             arch: aarch64
-            runner: macos-15
+            runner: macos-15-intel
     env:
       VERSION: ${{ inputs.version }}
       BUILD_CODE: ${{ inputs.build_code }}
@@ -79,6 +79,10 @@ jobs:
       - name: Set up Rust
         shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+
+      - name: Add Apple Silicon build target
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -126,8 +130,8 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '13.4'
         run: |
-          cargo build --locked --release --manifest-path app/desktop/Cargo.toml
-          binary=app/desktop/target/release/aveu
+          cargo build --locked --release --target aarch64-apple-darwin --manifest-path app/desktop/Cargo.toml
+          binary=app/desktop/target/aarch64-apple-darwin/release/aveu
           stage=$(mktemp -d)
           trap 'rm -rf "$stage"' EXIT
           mkdir release-assets

@@ -16,7 +16,7 @@ export const BRIDGE_CHANNEL = 'aveu-bridge';
 export const EVENTS_PORT = 'aveu-events';
 
 /** What the installed extension can do; `ping` reports it. */
-export type Capability = 'yt' | 'yt.auth' | 'yt.stats' | 'addon' | 'lyrics' | 'spotify' | 'discord';
+export type Capability = 'yt' | 'yt.auth' | 'yt.stats' | 'yt.attestation' | 'addon' | 'lyrics' | 'spotify' | 'discord';
 
 export type BrowserFamily = 'chromium' | 'firefox';
 

@@ -33,6 +33,13 @@ export function jsonResponse(body, status = 200, headers = {}) {
   });
 }
 
+export function statsResponse(listenerCounts) {
+  return jsonResponse({
+    connectedListeners: listenerCounts.reduce((total, count) => total + count, 0),
+    activeRooms: listenerCounts.filter((count) => count > 0).length,
+  }, 200, { "access-control-allow-origin": "*", "cache-control": "public, max-age=30" });
+}
+
 export function errorResponse(error) {
   const e = error instanceof PartyError ? error : new PartyError(500, "server_error", "The party server could not complete that request.");
   return jsonResponse({ error: e.code, message: e.message }, e.status);
