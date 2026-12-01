@@ -28,6 +28,10 @@ import app.aveu.night.data.model.HomeShelf
 import app.aveu.night.data.model.ShelfItem
 import app.aveu.night.data.model.Song
 import app.aveu.night.data.model.UiState
+import app.aveu.night.data.model.TopPickKind
+import app.aveu.night.data.TopPicks
+import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.ui.tv.components.TvButton
 import app.aveu.night.playback.playSongs
 import app.aveu.night.ui.MainViewModel
 import app.aveu.night.ui.tv.components.TvActivityIndicator
@@ -53,6 +57,9 @@ fun TvHomeScreen(
 ) {
     val homeState by viewModel.home.collectAsState()
     val loadingMore by viewModel.homeLoadingMore.collectAsState()
+    val topPicks by viewModel.topPicks.collectAsState()
+    val topPicksLoadingMore by viewModel.topPicksLoadingMore.collectAsState()
+    val hideTopPicks by AppSettings.hideTopPicks.collectAsState()
     val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }
 
@@ -82,6 +89,30 @@ fun TvHomeScreen(
                     onSongMenu = { menuSong = it },
                     onNavigateToDetail = onNavigateToDetail,
                     picksFirst = true,
+                    header = {
+                        if (!hideTopPicks && !topPicks.isNullOrEmpty()) {
+                            TvShelf(title = "Top Picks for You", items = topPicks.orEmpty(),
+                                key = { "${it.kind}:${it.watch?.videoId ?: it.browseId ?: it.title}:${it.mood}" },
+                                onNearEnd = viewModel::loadMoreTopPicks,
+                                trailing = { TvButton(text = if (topPicksLoadingMore) "Loading…" else "More", enabled = !topPicksLoadingMore, onClick = viewModel::loadMoreTopPicks) },
+                            ) { pick ->
+                                val label = pick.title.ifBlank { when (pick.kind) {
+                                    TopPickKind.PERSONAL_STATION -> "Your Station"
+                                    TopPickKind.DISCOVERY_STATION -> "Discovery Station"
+                                    TopPickKind.MOOD -> pick.mood?.name?.replace('_', ' ')?.lowercase()?.replaceFirstChar(Char::titlecase) ?: "Mood for You"
+                                    else -> pick.artistName ?: "Made for You"
+                                } }
+                                TvCard(title = label, subtitle = pick.subtitle, artworkUrl = pick.images.firstOrNull(), cardWidth = 235.dp, aspectRatio = 0.75f, onClick = {
+                                    val id = pick.browseId
+                                    if (pick.kind == TopPickKind.LATEST_RELEASE && id != null) onNavigateToDetail(id, pick.title, pick.subtitle, pick.images.firstOrNull(), BrowseType.ALBUM)
+                                    else scope.launch {
+                                        val songs = TopPicks.queue(pick).getOrNull().orEmpty()
+                                        if (songs.isNotEmpty()) { mediaController?.playSongs(songs, 0); onNavigateToNowPlaying() }
+                                    }
+                                })
+                            }
+                        }
+                    },
                     modifier = modifier,
                 )
             }
@@ -237,7 +268,7 @@ private fun HomeShelf.isArtistShelf(): Boolean =
     items.isNotEmpty() && items.count { it.browseId?.startsWith("UC") == true } * 2 > items.size
 
 internal fun ShelfItem.toSong(): Song? = videoId?.let {
-    Song(videoId = it, title = title, artist = subtitle, thumbnailUrl = thumbnailUrl)
+    Song(videoId = it, title = title, artist = subtitle, thumbnailUrl = thumbnailUrl, isVideo = isVideo, localUri = localUri)
 }
 
 internal fun browseTypeOf(browseId: String): BrowseType = when {

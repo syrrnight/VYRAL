@@ -17,6 +17,7 @@ import app.aveu.night.data.sources.addon.SourceFormats
 import app.aveu.night.data.settings.AudioQuality
 import app.aveu.night.playback.audio.LosslessOutput
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.security.MessageDigest
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -150,24 +151,24 @@ object SourceRegistry {
         val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
         val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
         val defaultAddonMigrationDone = prefs.getBoolean(KEY_DEFAULT_ADDON_V1, false)
-        val retiredConfihDefaultMigrationDone = prefs.getBoolean(KEY_REMOVE_CONFIH_DEFAULT_V1, false)
+        val retiredDefaultAddonMigrationDone = prefs.getBoolean(KEY_REMOVE_RETIRED_DEFAULT_ADDON_V2, false)
         val after = sourcesForInit(
             stored,
             forceJioSaavnOff = !jioOptInMigrationDone,
             seedDefaultAddon = !defaultAddonMigrationDone,
-            removeConfihDefault = !retiredConfihDefaultMigrationDone,
+            removeRetiredDefaultAddon = !retiredDefaultAddonMigrationDone,
         )
 
         // Publish state and migration markers in one preferences
         // edit, so a restart cannot mark a migration complete before its source
         // list has been persisted.
         publish(after, persist = false)
-        if (after != stored || !jioOptInMigrationDone || !defaultAddonMigrationDone || !retiredConfihDefaultMigrationDone) {
+        if (after != stored || !jioOptInMigrationDone || !defaultAddonMigrationDone || !retiredDefaultAddonMigrationDone) {
             prefs.edit()
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
                 .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
                 .putBoolean(KEY_DEFAULT_ADDON_V1, true)
-                .putBoolean(KEY_REMOVE_CONFIH_DEFAULT_V1, true)
+                .putBoolean(KEY_REMOVE_RETIRED_DEFAULT_ADDON_V2, true)
                 .apply()
         }
     }
@@ -184,15 +185,16 @@ object SourceRegistry {
         stored: List<SourceConfig>,
         forceJioSaavnOff: Boolean,
         seedDefaultAddon: Boolean = false,
-        removeConfihDefault: Boolean = false,
+        removeRetiredDefaultAddon: Boolean = false,
+        retiredDefaultUrlSha256: String = RETIRED_DEFAULT_ADDON_URL_SHA256,
     ): List<SourceConfig> {
-        val withoutConfihDefault = if (removeConfihDefault) {
+        val withoutRetiredDefaultAddon = if (removeRetiredDefaultAddon) {
             stored.filterNot { config ->
                 config.kind == SourceKind.ADDON &&
-                    config.label == RETIRED_CONFIH_DEFAULT_LABEL &&
+                    config.label == RETIRED_DEFAULT_ADDON_LABEL &&
                     config.requiresDifferentClientAuth &&
                     config.checkValidLossless &&
-                    canonicalUrl(config.baseUrl) == RETIRED_CONFIH_DEFAULT_URL
+                    canonicalUrlSha256(config.baseUrl) == retiredDefaultUrlSha256
             }
         } else stored
 
@@ -201,12 +203,12 @@ object SourceRegistry {
         // default is the policy: JioSaavn off, YouTube on.
         val withDefaultAddons = if (seedDefaultAddon) {
             val missing = DEFAULT_ADDONS.filterNot { candidate ->
-                withoutConfihDefault.any { current ->
+                withoutRetiredDefaultAddon.any { current ->
                     current.kind == SourceKind.ADDON && canonicalUrl(current.baseUrl) == candidate.baseUrl
                 }
             }
-            withoutConfihDefault + missing
-        } else withoutConfihDefault
+            withoutRetiredDefaultAddon + missing
+        } else withoutRetiredDefaultAddon
 
         val seeded = withDefaultAddons + BUILT_IN_KINDS
             .filter { kind -> stored.none { it.kind == kind } }
@@ -609,6 +611,10 @@ object SourceRegistry {
         return "${parsed.scheme}://${parsed.host}${if (parsed.port != defaultPort(parsed.scheme)) ":${parsed.port}" else ""}$path$query"
     }
 
+    private fun canonicalUrlSha256(raw: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(canonicalUrl(raw).toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xff) }
+
     private fun defaultPort(scheme: String) = if (scheme == "https") 443 else 80
 
     /**
@@ -689,9 +695,9 @@ object SourceRegistry {
     private const val KEY_JIOSAAVN_OPT_IN_V1 = "jiosaavn_opt_in_v1"
     /** One-shot seed: users may remove the recommended addon without it returning. */
     private const val KEY_DEFAULT_ADDON_V1 = "default_addon_v1"
-    private const val KEY_REMOVE_CONFIH_DEFAULT_V1 = "remove_confih_default_v1"
-    private const val RETIRED_CONFIH_DEFAULT_LABEL = "aveu Hi-Res"
-    private const val RETIRED_CONFIH_DEFAULT_URL = "https://bitchord.confih.tech"
+    private const val KEY_REMOVE_RETIRED_DEFAULT_ADDON_V2 = "remove_retired_default_addon_v2"
+    private const val RETIRED_DEFAULT_ADDON_LABEL = "aveu Hi-Res"
+    private const val RETIRED_DEFAULT_ADDON_URL_SHA256 = "1bc885882676e4a8945fa8f7fd8b1c0d96f363f80b96537a3a07650f26c3e437"
     private const val PREFIX = "src:"
     private const val SEPARATOR = "::"
 }

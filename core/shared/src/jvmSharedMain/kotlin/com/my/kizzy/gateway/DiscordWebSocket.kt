@@ -1,5 +1,6 @@
 package com.my.kizzy.gateway
 
+import app.aveu.night.data.Http
 import com.my.kizzy.gateway.entities.Heartbeat
 import com.my.kizzy.gateway.entities.Identify.Companion.toIdentifyPayload
 import com.my.kizzy.gateway.entities.Payload
@@ -90,7 +91,7 @@ open class DiscordWebSocket(
     private var heartbeatInterval = 0L
     private var resumeGatewayUrl: String? = null
     private var heartbeatJob: Job? = null
-    private var client: HttpClient = HttpClient {
+    private var client: HttpClient = Http.createClient {
         install(WebSockets)
     }
     private val json = Json {

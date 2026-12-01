@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, RwLock};
 
@@ -99,6 +99,77 @@ pub fn path(video_id: &str) -> Option<PathBuf> {
     STATE.read().unwrap().index.get(video_id).map(|e| e.path.clone()).filter(|p| p.is_file())
 }
 
+/// Media available in Offline Only mode, including files the user put in the selected media folder.
+pub fn local_media() -> Vec<Track> {
+    let mut tracks = list();
+    let state = STATE.read().unwrap();
+    let folder = state.folder.clone();
+    let known: HashSet<PathBuf> = state.index.values().filter_map(|entry| entry.path.canonicalize().ok()).collect();
+    drop(state);
+
+    fn scan(folder: &Path, known: &HashSet<PathBuf>, out: &mut Vec<Track>, depth: usize) {
+        if depth == 0 { return; }
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !entry.file_name().to_string_lossy().starts_with('.') {
+                    scan(&path, known, out, depth - 1);
+                }
+                continue;
+            }
+            if !path.is_file() || !supported_media(&path) || path.extension().is_some_and(|e| e == "part") {
+                continue;
+            }
+            if path.canonicalize().ok().is_some_and(|canonical| known.contains(&canonical)) {
+                continue;
+            }
+            if let Some(track) = local_file_track(&path) {
+                out.push(track);
+            }
+        }
+    }
+
+    scan(&folder, &known, &mut tracks, 5);
+    tracks.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    tracks
+}
+
+pub fn local_path(video_id: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(video_id).ok().filter(|url| url.scheme() == "file")?;
+    let path = url.to_file_path().ok()?;
+    path.is_file().then_some(path)
+}
+
+fn supported_media(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()).as_deref(),
+        Some("mp3" | "m4a" | "mp4" | "flac" | "ogg" | "opus" | "aac" | "wav" | "webm" | "mkv" | "avi" | "mov" | "3gp")
+    )
+}
+
+fn local_file_track(path: &Path) -> Option<Track> {
+    let id = url::Url::from_file_path(path).ok()?.to_string();
+    let title = path.file_stem()?.to_string_lossy().trim().to_owned();
+    if title.is_empty() { return None; }
+    let video = matches!(
+        path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()).as_deref(),
+        Some("mp4" | "mkv" | "avi" | "mov" | "3gp")
+    );
+    Some(Track {
+        id,
+        title,
+        artists: Vec::new(),
+        album: None,
+        duration: None,
+        thumbs: Vec::new(),
+        track_nr: None,
+        plays: None,
+        music_video: video,
+        youtube_video: false,
+    })
+}
+
 pub fn list() -> Vec<Track> {
     let st = STATE.read().unwrap();
     let mut out: Vec<(std::time::SystemTime, Track)> = st
@@ -120,10 +191,33 @@ pub fn song_for(video_id: &str) -> Option<Track> {
 }
 
 pub fn open(video_id: &str) -> Option<Arc<Shared>> {
-    let entry = STATE.read().unwrap().index.get(video_id).cloned()?;
-    let data = std::fs::read(&entry.path).ok()?;
-    log::info!("{video_id}: playing the downloaded file");
-    Some(Shared::from_bytes(data, entry.duration_ms, entry.loudness_db))
+    if let Some(entry) = STATE.read().unwrap().index.get(video_id).cloned() {
+        let data = std::fs::read(&entry.path).ok()?;
+        log::info!("{video_id}: playing the downloaded file");
+        return Some(Shared::from_bytes(data, entry.duration_ms, entry.loudness_db));
+    }
+    let path = local_path(video_id)?;
+    let data = std::fs::read(&path).ok()?;
+    let hint = file_hint(&path)?;
+    log::info!("{video_id}: playing a local media file");
+    Some(Shared::from_bytes_with_format(data, 0, None, crate::stream::Format::File { hint, mime: None }, None))
+}
+
+fn file_hint(path: &Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "mp3" => "mp3",
+        "m4a" | "mp4" => "mp4",
+        "flac" => "flac",
+        "ogg" | "opus" => "ogg",
+        "aac" => "aac",
+        "wav" => "wav",
+        "webm" => "webm",
+        "mkv" => "mkv",
+        "avi" => "avi",
+        "mov" => "mov",
+        "3gp" => "3gp",
+        _ => return None,
+    })
 }
 
 pub fn save(t: &Track, audio: &[u8], duration_ms: u64, loudness_db: Option<f32>, cover: Option<Vec<u8>>, stands_for: Option<String>) -> anyhow::Result<PathBuf> {
@@ -221,5 +315,25 @@ mod tests {
         let t = track("What? / Why: \"Now\"...", vec![Link { name: "AC/DC".into(), id: None }]);
         assert_eq!(file_stem(&t), "AC_DC - What_ _ Why_ _Now_");
         assert_eq!(file_stem(&track("...", Vec::new())), "abc");
+    }
+
+    #[test]
+    fn local_media_tracks_keep_a_file_uri_and_mark_video_files() {
+        let path = std::env::temp_dir().join(format!("aveu-offline-video-{}.mp4", std::process::id()));
+        let track = local_file_track(&path).unwrap();
+        assert!(track.id.starts_with("file:"));
+        assert!(track.music_video);
+        assert!(!track.youtube_video);
+        assert!(track.title.starts_with("aveu-offline-video-"));
+        assert_eq!(local_path(&track.id), None);
+    }
+
+    #[test]
+    fn local_path_only_resolves_existing_file_uris() {
+        let path = std::env::temp_dir().join(format!("aveu-offline-{}.mp3", std::process::id()));
+        std::fs::write(&path, b"local media").unwrap();
+        let id = url::Url::from_file_path(&path).unwrap().to_string();
+        assert_eq!(local_path(&id), Some(path.clone()));
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -3,7 +3,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use egui::{Align2, RichText, Sense, Ui, pos2, vec2};
+use egui::{Align2, Color32, Rect, RichText, Sense, Ui, pos2, vec2};
 
 use super::pages::{divider, page_title, section_label, setting_row, settings_card, toggle};
 use super::widgets::{icon_at, pill};
@@ -46,15 +46,24 @@ pub struct Session {
     load_started: Option<Instant>,
     load_ms: u64,
     script_done: usize,
+    publish_initial: bool,
 }
 
 impl Session {
+    fn accept_remote_state(&mut self) -> bool {
+        !std::mem::take(&mut self.publish_initial)
+    }
     pub fn active(&self) -> bool {
         self.conn.is_some()
     }
 
     pub fn is_host(&self) -> bool {
-        self.active() && if self.welcomed { self.you == self.host } else { self.created }
+        self.active()
+            && if self.welcomed {
+                self.you == self.host
+            } else {
+                self.created
+            }
     }
 
     pub fn guest(&self) -> bool {
@@ -74,7 +83,14 @@ fn my_name(app: &App) -> String {
 fn fresh(app: &mut App, created: bool) {
     let code_input = std::mem::take(&mut app.jam.code_input);
     let name = std::mem::take(&mut app.jam.name);
-    app.jam = Session { created, code_input, name, queue: true, load_ms: 800, ..Default::default() };
+    app.jam = Session {
+        created,
+        code_input,
+        name,
+        queue: true,
+        load_ms: 800,
+        ..Default::default()
+    };
 }
 
 pub fn start(app: &mut App) {
@@ -84,7 +100,13 @@ pub fn start(app: &mut App) {
 fn start_with(app: &mut App, code: String) {
     leave(app);
     fresh(app, true);
-    app.jam.conn = Some(Jam::start(&app.backend, code, true, my_name(app), app.jam_server.clone()));
+    app.jam.conn = Some(Jam::start(
+        &app.backend,
+        code,
+        true,
+        my_name(app),
+        app.jam_server.clone(),
+    ));
     app.play_listed_upload();
 }
 
@@ -98,7 +120,13 @@ pub fn join(app: &mut App, code: &str) {
     }
     leave(app);
     fresh(app, false);
-    app.jam.conn = Some(Jam::start(&app.backend, code, false, my_name(app), app.jam_server.clone()));
+    app.jam.conn = Some(Jam::start(
+        &app.backend,
+        code,
+        false,
+        my_name(app),
+        app.jam_server.clone(),
+    ));
     app.play_listed_upload();
 }
 
@@ -120,9 +148,13 @@ pub fn dev_hooks(app: &mut App) {
 }
 
 pub fn dev_script(app: &mut App, ctx: &egui::Context, now: f64) {
-    let Some(script) = super::dev_var("AVEU_PARTY_SCRIPT") else { return };
+    let Some(script) = super::dev_var("AVEU_PARTY_SCRIPT") else {
+        return;
+    };
     for (i, step) in script.split(',').enumerate() {
-        let Some((t, act)) = step.split_once(':') else { continue };
+        let Some((t, act)) = step.split_once(':') else {
+            continue;
+        };
         let Ok(t) = t.parse::<f64>() else { continue };
         if i < app.jam.script_done {
             continue;
@@ -140,7 +172,18 @@ pub fn dev_script(app: &mut App, ctx: &egui::Context, now: f64) {
             "control=on" => set_control(app, true),
             "control=off" => set_control(app, false),
             a if a.starts_with("add=") => {
-                let track = crate::model::Track { id: a[4..].to_owned(), title: "Test song".into(), artists: vec![], album: None, duration: None, thumbs: vec![], track_nr: None, plays: None, music_video: false, youtube_video: false };
+                let track = crate::model::Track {
+                    id: a[4..].to_owned(),
+                    title: "Test song".into(),
+                    artists: vec![],
+                    album: None,
+                    duration: None,
+                    thumbs: vec![],
+                    track_nr: None,
+                    plays: None,
+                    music_video: false,
+                    youtube_video: false,
+                };
                 app.apply(Action::Enqueue(track));
             }
             a if a.starts_with("seek=") => {
@@ -180,7 +223,13 @@ pub fn tick(app: &mut App) {
 fn on_event(app: &mut App, e: Event) {
     let s = &mut app.jam;
     match e {
-        Event::Welcome { you, host, control, queue, members } => {
+        Event::Welcome {
+            you,
+            host,
+            control,
+            queue,
+            members,
+        } => {
             let rejoin = s.welcomed;
             s.welcomed = true;
             s.reconnecting = false;
@@ -191,6 +240,7 @@ fn on_event(app: &mut App, e: Event) {
             s.queue = queue;
             s.members = members;
             s.sent_sig = 0;
+            s.publish_initial = !rejoin && s.created && s.you == s.host;
             if !rejoin && s.created {
                 app.toast("Party started: share the code or link");
             } else if !rejoin {
@@ -211,6 +261,9 @@ fn on_event(app: &mut App, e: Event) {
             s.queue = queue;
         }
         Event::State(state, at) => {
+            if !s.accept_remote_state() {
+                return;
+            }
             if s.is_host() && app.current_id() == Some(state.vid.as_str()) {
                 app.jam.loaded = Some(state.vid.clone());
             }
@@ -250,16 +303,42 @@ fn host_tick(app: &App) -> (std::ops::Range<usize>, Tick, u64) {
     vid.hash(&mut h);
     playing.hash(&mut h);
     app.generation.hash(&mut h);
-    (from..to, Tick { vid, pos: pos.as_millis() as u64, playing }, h.finish() | 1)
+    (
+        from..to,
+        Tick {
+            vid,
+            pos: pos.as_millis() as u64,
+            playing,
+        },
+        h.finish() | 1,
+    )
 }
 
 fn host_state(app: &App, range: std::ops::Range<usize>, tick: &Tick) -> RoomState {
     let index = app.queue.index.unwrap_or(0) - range.start;
-    let queue = app.queue.tracks.get(range).map(<[_]>::to_vec).unwrap_or_default();
+    let queue = app
+        .queue
+        .tracks
+        .get(range)
+        .map(<[_]>::to_vec)
+        .unwrap_or_default();
     let ids: std::collections::HashSet<&str> = queue.iter().map(|t| t.id.as_str()).collect();
-    let pick = |m: &HashMap<String, String>| m.iter().filter(|(id, _)| ids.contains(id.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let pick = |m: &HashMap<String, String>| {
+        m.iter()
+            .filter(|(id, _)| ids.contains(id.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    };
     let (by, owner) = (pick(&app.jam.by), pick(&app.jam.owner));
-    RoomState { queue, index, by, owner, vid: tick.vid.clone(), pos: tick.pos, playing: tick.playing }
+    RoomState {
+        queue,
+        index,
+        by,
+        owner,
+        vid: tick.vid.clone(),
+        pos: tick.pos,
+        playing: tick.playing,
+    }
 }
 
 fn host_send(app: &mut App) {
@@ -300,7 +379,13 @@ fn host_send(app: &mut App) {
 
 fn waiting(app: &App, member: &str) -> usize {
     let start = app.queue.index.map_or(0, |i| i + 1);
-    app.queue.tracks.get(start..).unwrap_or_default().iter().filter(|t| app.jam.owner.get(&t.id).is_some_and(|m| m == member)).count()
+    app.queue
+        .tracks
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .filter(|t| app.jam.owner.get(&t.id).is_some_and(|m| m == member))
+        .count()
 }
 
 fn set_control(app: &mut App, on: bool) {
@@ -312,7 +397,11 @@ fn set_control(app: &mut App, on: bool) {
 }
 
 fn apply_state(app: &mut App, state: RoomState, at: Instant) {
-    let tick = Tick { vid: state.vid.clone(), pos: state.pos, playing: state.playing };
+    let tick = Tick {
+        vid: state.vid.clone(),
+        pos: state.pos,
+        playing: state.playing,
+    };
     app.jam.by = state.by;
     app.jam.owner = state.owner;
     app.queue_source = None;
@@ -333,7 +422,9 @@ fn apply_state(app: &mut App, state: RoomState, at: Instant) {
 }
 
 fn sync(app: &mut App) {
-    let Some((tick, at)) = app.jam.last.clone() else { return };
+    let Some((tick, at)) = app.jam.last.clone() else {
+        return;
+    };
     if tick.vid.is_empty() {
         return;
     }
@@ -352,12 +443,22 @@ fn sync(app: &mut App) {
             app.jam.loaded = Some(tick.vid.clone());
             app.jam.load_started = Some(Instant::now());
             app.play_current_at(target + ahead, report);
-        } else if app.jam.loaded.as_deref() != Some(tick.vid.as_str()) || app.resume_at != Some(target) {
+        } else if app.jam.loaded.as_deref() != Some(tick.vid.as_str())
+            || app.resume_at != Some(target)
+        {
             app.audio.send(AudioCmd::Stop);
             app.jam.loaded = None;
             app.resume_at = Some(target);
-            app.audio.status.position_ms.store(target.as_millis() as u64, Ordering::Relaxed);
-            app.audio.status.duration_ms.store(app.current().and_then(|t| t.duration).map_or(0, |d| d as u64 * 1000), Ordering::Relaxed);
+            app.audio
+                .status
+                .position_ms
+                .store(target.as_millis() as u64, Ordering::Relaxed);
+            app.audio.status.duration_ms.store(
+                app.current()
+                    .and_then(|t| t.duration)
+                    .map_or(0, |d| d as u64 * 1000),
+                Ordering::Relaxed,
+            );
             app.request_art();
         }
         return;
@@ -366,14 +467,29 @@ fn sync(app: &mut App) {
         return;
     }
     if tick.playing != app.playing() {
-        app.audio.send(if tick.playing { AudioCmd::Resume } else { AudioCmd::Pause });
+        app.audio.send(if tick.playing {
+            AudioCmd::Resume
+        } else {
+            AudioCmd::Pause
+        });
     }
     let pos = app.audio.status.position_smooth();
     let off = pos.as_millis() as i64 - target.as_millis() as i64;
-    log::debug!("jam: {off:+} ms from the host (at {} ms, host {} ms)", pos.as_millis(), target.as_millis());
+    log::debug!(
+        "jam: {off:+} ms from the host (at {} ms, host {} ms)",
+        pos.as_millis(),
+        target.as_millis()
+    );
     if off.unsigned_abs() > MAX_DRIFT.as_millis() as u64 {
         log::info!("jam: {off:+} ms from the host, seeking");
-        app.audio.send(if tick.playing { AudioCmd::SeekLive { pos: target, at: Instant::now() } } else { AudioCmd::Seek(target) });
+        app.audio.send(if tick.playing {
+            AudioCmd::SeekLive {
+                pos: target,
+                at: Instant::now(),
+            }
+        } else {
+            AudioCmd::Seek(target)
+        });
     }
 }
 
@@ -386,7 +502,8 @@ fn guest_follow(app: &mut App) {
         let took = t.elapsed().as_millis() as u64;
         app.jam.load_ms = ((app.jam.load_ms + took.min(8000)) / 2).max(200);
         if let Some((tick, at)) = &app.jam.last {
-            let off = app.audio.status.position().as_millis() as i64 - tick.position_at(*at).as_millis() as i64;
+            let off = app.audio.status.position().as_millis() as i64
+                - tick.position_at(*at).as_millis() as i64;
             log::info!("jam: song started after {took} ms, {off:+} ms from the host");
         }
         sync(app);
@@ -404,7 +521,9 @@ pub fn request(app: &mut App, cmd: Cmd) {
     }
     if !cmd.is_control() && waiting(app, &app.jam.you) >= GUEST_WAITING {
         log::info!("jam: {GUEST_WAITING} songs already waiting");
-        app.toast(format!("You have {GUEST_WAITING} songs waiting. Add more once one plays"));
+        app.toast(format!(
+            "You have {GUEST_WAITING} songs waiting. Add more once one plays"
+        ));
         return;
     }
     match &cmd {
@@ -428,12 +547,21 @@ pub fn guest_action(app: &mut App, a: Action) -> Option<Action> {
                 }
             }
         }
-        Action::Open(Target::Song(t)) | Action::Radio(t) | Action::Enqueue(t) => request(app, Cmd::Add { track: t }),
+        Action::Open(Target::Song(t)) | Action::Radio(t) | Action::Enqueue(t) => {
+            request(app, Cmd::Add { track: t })
+        }
         Action::PlayNext(t) => request(app, Cmd::Next { track: t }),
-        Action::PlayCollection(..) => app.toast("In a party, add songs one at a time"),
+        Action::PlayCollection(..) | Action::HomeStation(_) => {
+            app.toast("In a party, add songs one at a time")
+        }
         Action::QueueJump(i) => request(app, Cmd::Jump { index: i }),
         Action::QueueRemove(_) => app.toast("Only the host can remove songs"),
-        Action::Seek(secs) => request(app, Cmd::Seek { pos: (secs.max(0.0) * 1000.0) as u64 }),
+        Action::Seek(secs) => request(
+            app,
+            Cmd::Seek {
+                pos: (secs.max(0.0) * 1000.0) as u64,
+            },
+        ),
         Action::TogglePlay => request(app, Cmd::Toggle),
         a => return Some(a),
     }
@@ -448,96 +576,139 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_width(w);
             page_title(ui, "Listen together");
-            if app.jam.active() {
-                room(app, ui);
-            } else {
-                lobby(app, ui);
-            }
+            contents(app, ui);
         });
     });
 }
 
+pub(super) fn contents(app: &mut App, ui: &mut Ui) {
+    if app.jam.active() {
+        room(app, ui);
+    } else {
+        lobby(app, ui);
+    }
+}
+
 fn dim(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::regular(13.5)).color(theme::text_dim()));
+    ui.label(
+        RichText::new(text)
+            .font(theme::regular(13.5))
+            .color(theme::text_dim()),
+    );
 }
 
 fn lobby(app: &mut App, ui: &mut Ui) {
-    dim(ui, "Start a party and friends hear what you play, at the same moment. Everyone listens on their own aveu, and anyone can add songs.");
+    dim(
+        ui,
+        "Start a party and friends hear what you play, at the same moment. Everyone listens on their own aveu, and anyone can add songs.",
+    );
     section_label(ui, "Start a party", None);
     settings_card(ui, |ui| {
-        let hint = app.account_name.clone().unwrap_or_else(|| "Guest".to_owned());
-        setting_row(ui, "Your name", Some("What others in the party see."), |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(200.0, 36.0), Sense::hover());
-            ui.painter().rect_filled(rect, 10.0, theme::glass(0.08));
-            let inner = rect.shrink2(vec2(12.0, 4.0));
-            ui.put(
-                inner,
-                egui::TextEdit::singleline(&mut app.jam.name)
-                    .hint_text(RichText::new(hint).color(theme::text_faint()))
-                    .font(theme::regular(14.0))
-                    .char_limit(32)
-                    .frame(egui::Frame::NONE)
-                    .align(egui::Align2::LEFT_CENTER)
-                    .desired_width(inner.width()),
-            );
-        });
+        let hint = app
+            .account_name
+            .clone()
+            .unwrap_or_else(|| "Guest".to_owned());
+        setting_row(
+            ui,
+            "Your name",
+            Some("What others in the party see."),
+            |ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(200.0, 36.0), Sense::hover());
+                ui.painter().rect_filled(rect, 10.0, theme::glass(0.08));
+                let inner = rect.shrink2(vec2(12.0, 4.0));
+                ui.put(
+                    inner,
+                    egui::TextEdit::singleline(&mut app.jam.name)
+                        .hint_text(RichText::new(hint).color(theme::text_faint()))
+                        .font(theme::regular(14.0))
+                        .char_limit(32)
+                        .frame(egui::Frame::NONE)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(inner.width()),
+                );
+            },
+        );
         divider(ui);
-        setting_row(ui, "Party server", Some("Leave this as aveu.syrrnight.workers.dev to use the default server."), |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(220.0, 36.0), Sense::hover());
-            ui.painter().rect_filled(rect, 10.0, theme::glass(0.08));
-            let inner = rect.shrink2(vec2(12.0, 4.0));
-            ui.put(
-                inner,
-                egui::TextEdit::singleline(&mut app.jam_server)
-                    .hint_text(RichText::new("aveu.syrrnight.workers.dev").color(theme::text_faint()))
-                    .font(theme::regular(14.0))
-                    .char_limit(160)
-                    .frame(egui::Frame::NONE)
-                    .align(egui::Align2::LEFT_CENTER)
-                    .desired_width(inner.width()),
-            );
-        });
+        setting_row(
+            ui,
+            "Party server",
+            Some("Leave this as aveu.syrrnight.workers.dev to use the default server."),
+            |ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(220.0, 36.0), Sense::hover());
+                ui.painter().rect_filled(rect, 10.0, theme::glass(0.08));
+                let inner = rect.shrink2(vec2(12.0, 4.0));
+                ui.put(
+                    inner,
+                    egui::TextEdit::singleline(&mut app.jam_server)
+                        .hint_text(
+                            RichText::new("aveu.syrrnight.workers.dev").color(theme::text_faint()),
+                        )
+                        .font(theme::regular(14.0))
+                        .char_limit(160)
+                        .frame(egui::Frame::NONE)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(inner.width()),
+                );
+            },
+        );
         divider(ui);
-        setting_row(ui, "Host a party", Some("You get a code and a link to share. You control playback."), |ui| {
-            if pill(ui, "Start", Some(icon::USERS), true).clicked() {
-                start(app);
-            }
-        });
+        setting_row(
+            ui,
+            "Host a party",
+            Some("You get a code and a link to share. You control playback."),
+            |ui| {
+                if pill(ui, "Start", Some(icon::USERS), true).clicked() {
+                    start(app);
+                }
+            },
+        );
     });
     section_label(ui, "Join a party", None);
     settings_card(ui, |ui| {
         ui.add_space(12.0);
-        dim(ui, "Type the code from the host, or open the link they shared.");
+        dim(
+            ui,
+            "Type the code from the host, or open the link they shared.",
+        );
         ui.add_space(10.0);
         let mut join_now = false;
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 42.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            join_now |= pill(ui, "Join", None, true).clicked();
-            ui.add_space(10.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
-            ui.painter().rect_filled(rect, 10.0, theme::glass(0.08));
-            let inner = rect.shrink2(vec2(14.0, 4.0));
-            let edit = ui.put(
-                inner,
-                egui::TextEdit::singleline(&mut app.jam.code_input)
-                    .hint_text(RichText::new("ABC234").color(theme::text_faint()))
-                    .font(theme::semibold(16.0))
-                    .char_limit(8)
-                    .frame(egui::Frame::NONE)
-                    .align(egui::Align2::LEFT_CENTER)
-                    .desired_width(inner.width()),
-            );
-            if edit.changed() {
-                app.jam.error = None;
-            }
-            join_now |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        });
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 42.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                join_now |= pill(ui, "Join", None, true).clicked();
+                ui.add_space(10.0);
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+                ui.painter().rect_filled(rect, 10.0, theme::glass(0.08));
+                let inner = rect.shrink2(vec2(14.0, 4.0));
+                let edit = ui.put(
+                    inner,
+                    egui::TextEdit::singleline(&mut app.jam.code_input)
+                        .hint_text(RichText::new("ABC234").color(theme::text_faint()))
+                        .font(theme::semibold(16.0))
+                        .char_limit(8)
+                        .frame(egui::Frame::NONE)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(inner.width()),
+                );
+                if edit.changed() {
+                    app.jam.error = None;
+                }
+                join_now |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            },
+        );
         if join_now {
             let code = app.jam.code_input.clone();
             join(app, &code);
         }
         if let Some(e) = &app.jam.error {
             ui.add_space(8.0);
-            ui.label(RichText::new(e).font(theme::regular(13.0)).color(theme::RED));
+            ui.label(
+                RichText::new(e)
+                    .font(theme::regular(13.0))
+                    .color(theme::RED),
+            );
         }
         ui.add_space(14.0);
     });
@@ -555,27 +726,60 @@ fn room(app: &mut App, ui: &mut Ui) {
     };
     settings_card(ui, |ui| {
         ui.add_space(16.0);
-        dim(ui, if host { "Share this code or link with friends" } else { "You're in the party" });
+        dim(
+            ui,
+            if host {
+                "Share this code or link with friends"
+            } else {
+                "You're in the party"
+            },
+        );
         ui.add_space(6.0);
-        let spaced: String = code.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
-        ui.label(RichText::new(spaced).font(theme::bold(40.0)).color(theme::text()));
         if let Some(s) = status {
             ui.horizontal(|ui| {
                 ui.spinner();
                 dim(ui, s);
             });
         }
+        if code.is_empty() {
+            return;
+        }
         ui.add_space(10.0);
+        let link = crate::jam::share_link(&app.jam_server, &code);
         ui.horizontal(|ui| {
-            if pill(ui, "Copy link", Some(icon::LINK), true).clicked() {
-                app.share_pending = Some(crate::jam::share_link(&app.jam_server, &code));
-                app.toast("Link copied");
-            }
-            ui.add_space(8.0);
-            if pill(ui, "Copy code", Some(icon::COPY), false).clicked() {
-                app.share_pending = Some(code.clone());
-                app.toast("Code copied");
-            }
+            ui.vertical(|ui| {
+                let spaced: String = code
+                    .chars()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                ui.label(
+                    RichText::new(spaced)
+                        .font(theme::bold(36.0))
+                        .color(theme::text()),
+                );
+                ui.add_sized(
+                    vec2(ui.available_width().min(300.0), 24.0),
+                    egui::Label::new(
+                        RichText::new(&link)
+                            .font(theme::regular(12.0))
+                            .color(theme::text_dim()),
+                    )
+                    .truncate(),
+                );
+                ui.add_space(8.0);
+                if pill(ui, "Copy link", Some(icon::LINK), true).clicked() {
+                    app.share_pending = Some(link.clone());
+                    app.toast("Link copied");
+                }
+                ui.add_space(8.0);
+                if pill(ui, "Copy code", Some(icon::COPY), false).clicked() {
+                    app.share_pending = Some(code.clone());
+                    app.toast("Code copied");
+                }
+            });
+            ui.add_space(20.0);
+            invite_qr(ui, &link);
         });
         ui.add_space(16.0);
     });
@@ -584,15 +788,24 @@ fn room(app: &mut App, ui: &mut Ui) {
     settings_card(ui, |ui| {
         if host {
             let mut on = app.jam.control;
-            setting_row(ui, "Everyone can control the music", Some("Guests can add songs, play and pause, skip, seek, and jump to a song in the queue. Off: only you can."), |ui| {
-                if toggle(ui, &mut on, "Everyone can control the music").changed() {
-                    set_control(app, on);
-                }
-            });
+            setting_row(
+                ui,
+                "Everyone can control the music",
+                Some(
+                    "Guests can add songs, play and pause, skip, seek, and jump to a song in the queue. Off: only you can.",
+                ),
+                |ui| {
+                    if toggle(ui, &mut on, "Everyone can control the music").changed() {
+                        set_control(app, on);
+                    }
+                },
+            );
         } else {
             let desc = match (app.jam.queue, app.jam.control) {
                 (true, true) => "You can add songs and control playback.",
-                (true, false) => "Songs you play are added to the queue. The host controls playback.",
+                (true, false) => {
+                    "Songs you play are added to the queue. The host controls playback."
+                }
                 (false, true) => "You can control playback. The host turned off adding songs.",
                 (false, false) => "The host controls the queue and playback.",
             };
@@ -600,9 +813,17 @@ fn room(app: &mut App, ui: &mut Ui) {
         }
         divider(ui);
         let (title, desc, label) = if host {
-            ("Leave the party", "The party goes on with the next host; your music keeps playing.", "Leave")
+            (
+                "Leave the party",
+                "The party goes on with the next host; your music keeps playing.",
+                "Leave",
+            )
         } else {
-            ("Leave the party", "The music keeps playing here, on your own.", "Leave")
+            (
+                "Leave the party",
+                "The music keeps playing here, on your own.",
+                "Leave",
+            )
         };
         setting_row(ui, title, Some(desc), |ui| {
             if pill(ui, label, Some(icon::LOG_OUT), false).clicked() {
@@ -616,15 +837,97 @@ fn room(app: &mut App, ui: &mut Ui) {
     settings_card(ui, |ui| {
         ui.add_space(6.0);
         for m in &app.jam.members {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
             let is_host = m.id == app.jam.host;
-            icon_at(ui, pos2(rect.left() + 12.0, rect.center().y), if is_host { icon::CROWN } else { icon::HEADPHONES }, 17.0, if is_host { app.accent } else { theme::text_dim() });
+            icon_at(
+                ui,
+                pos2(rect.left() + 12.0, rect.center().y),
+                if is_host {
+                    icon::CROWN
+                } else {
+                    icon::HEADPHONES
+                },
+                17.0,
+                if is_host {
+                    app.accent
+                } else {
+                    theme::text_dim()
+                },
+            );
             let you = if m.id == app.jam.you { " (you)" } else { "" };
-            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, format!("{}{you}", m.name), theme::semibold(14.5), theme::text());
+            ui.painter().text(
+                pos2(rect.left() + 34.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                format!("{}{you}", m.name),
+                theme::semibold(14.5),
+                theme::text(),
+            );
             if is_host {
-                ui.painter().text(pos2(rect.right() - 4.0, rect.center().y), Align2::RIGHT_CENTER, "Host", theme::regular(12.5), theme::text_dim());
+                ui.painter().text(
+                    pos2(rect.right() - 4.0, rect.center().y),
+                    Align2::RIGHT_CENTER,
+                    "Host",
+                    theme::regular(12.5),
+                    theme::text_dim(),
+                );
             }
         }
         ui.add_space(6.0);
     });
+}
+
+fn invite_qr(ui: &mut Ui, link: &str) {
+    let side = 148.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    ui.painter().rect_filled(rect, 12.0, Color32::WHITE);
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(link.as_bytes(), qrcode::EcLevel::M)
+    else {
+        return;
+    };
+    let width = code.width();
+    let cell = (side - 20.0) / (width + 8) as f32;
+    let dot = cell * 0.86;
+    let inset = (cell - dot) / 2.0;
+    for y in 0..width {
+        for x in 0..width {
+            if code[(x, y)] == qrcode::Color::Dark {
+                ui.painter().rect_filled(
+                    Rect::from_min_size(
+                        pos2(
+                            rect.left() + 10.0 + (x + 4) as f32 * cell + inset,
+                            rect.top() + 10.0 + (y + 4) as f32 * cell + inset,
+                        ),
+                        vec2(dot, dot),
+                    ),
+                    dot * 0.28,
+                    Color32::BLACK,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn starting_a_party_keeps_the_hosts_queue_until_it_has_been_published() {
+        let mut host = Session {
+            publish_initial: true,
+            ..Default::default()
+        };
+        assert!(
+            !host.accept_remote_state(),
+            "the empty welcome state must not erase the local queue"
+        );
+        assert!(
+            host.accept_remote_state(),
+            "later guest changes must still reach the host"
+        );
+        assert!(
+            Session::default().accept_remote_state(),
+            "guests must adopt the room's queue"
+        );
+    }
 }

@@ -18,6 +18,7 @@ pub enum AudioCmd {
     Pause,
     Resume,
     Stop,
+    StopAt(Duration),
     Handoff,
     Seek(Duration),
     SeekLive { pos: Duration, at: std::time::Instant },
@@ -42,6 +43,7 @@ fn now_ms() -> u64 {
 
 #[derive(Default)]
 pub struct AudioStatus {
+    pub remote: std::sync::Mutex<Option<crate::cast::Clock>>,
     pub position_ms: AtomicU64,
     sampled_at: AtomicU64,
     pub duration_ms: AtomicU64,
@@ -68,11 +70,21 @@ pub struct AudioStatus {
 }
 
 impl AudioStatus {
+    pub fn remote_clock(&self) -> Option<crate::cast::Clock> {
+        self.remote.lock().unwrap().clone().filter(|clock| clock.generation == self.wanted_gen.load(Ordering::Relaxed))
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.remote_clock().map_or_else(|| self.playing.load(Ordering::Relaxed), |clock| clock.playing)
+    }
+
     pub fn position(&self) -> Duration {
+        if let Some(clock) = self.remote_clock() { return clock.position(); }
         Duration::from_millis(self.position_ms.load(Ordering::Relaxed))
     }
 
     pub fn position_smooth(&self) -> Duration {
+        if let Some(clock) = self.remote_clock() { return clock.position(); }
         let pos = self.position_ms.load(Ordering::Relaxed);
         if !self.playing.load(Ordering::Relaxed) {
             return Duration::from_millis(pos);
@@ -98,6 +110,7 @@ impl AudioStatus {
     }
 
     pub fn duration(&self) -> Option<Duration> {
+        if let Some(clock) = self.remote_clock() { return clock.duration; }
         let d = self.duration_ms.load(Ordering::Relaxed);
         (d > 0).then(|| Duration::from_millis(d))
     }
@@ -649,15 +662,40 @@ impl<S: rodio::Source> rodio::Source for Meter<S> {
 pub struct AudioHandle {
     tx: Sender<AudioCmd>,
     pub status: Arc<AudioStatus>,
+    cast: Arc<std::sync::Mutex<Option<crate::cast::Handle>>>,
 }
 
 impl AudioHandle {
     pub fn send(&self, cmd: AudioCmd) {
+        if let Some(cast) = self.cast().filter(|cast| cast.active()) {
+            match cmd {
+                AudioCmd::Pause => { cast.pause(); return; }
+                AudioCmd::Resume => { cast.play(); return; }
+                AudioCmd::Seek(at) => { cast.seek(at); return; }
+                AudioCmd::SeekLive { pos, at } => { cast.seek(pos + at.elapsed()); return; }
+                AudioCmd::Volume(level) => { cast.volume(level); return; }
+                AudioCmd::Start { .. } => return,
+                AudioCmd::Stop => cast.stop(),
+                AudioCmd::StopAt(_) | AudioCmd::Handoff => cast.pause(),
+                _ => {},
+            }
+        }
         let _ = self.tx.send(cmd);
     }
 
     pub fn volume(&self) -> f32 {
+        if let Some(cast) = self.cast().filter(|cast| cast.active()) { return cast.state().volume; }
+        self.local_volume()
+    }
+
+    pub fn local_volume(&self) -> f32 {
         f32::from_bits(self.status.volume.load(Ordering::Relaxed))
+    }
+
+    pub fn cast(&self) -> Option<crate::cast::Handle> { self.cast.lock().unwrap().clone() }
+
+    pub fn init_cast(&self, runtime: tokio::runtime::Handle, http: reqwest::Client, wake: Arc<dyn Fn() + Send + Sync>) {
+        *self.cast.lock().unwrap() = Some(crate::cast::Handle::new(runtime, self.status.clone(), self.tx.clone(), http, wake));
     }
 
     pub fn set_normalize(&self, on: bool) {
@@ -667,7 +705,7 @@ impl AudioHandle {
 
     pub fn set_log_volume(&self, on: bool) {
         if self.status.log_volume.swap(on, Ordering::Relaxed) != on {
-            let v = self.volume();
+            let v = self.local_volume();
             self.status.volume.store(if on { v.cbrt() } else { v.powi(3) }.to_bits(), Ordering::Relaxed);
         }
         self.send(AudioCmd::Volume(self.volume()));
@@ -692,6 +730,7 @@ impl AudioHandle {
     }
 
     pub fn set_volume(&self, v: f32) {
+        if let Some(cast) = self.cast().filter(|cast| cast.active()) { cast.volume(v); return; }
         self.status.volume.store(v.to_bits(), Ordering::Relaxed);
         self.send(AudioCmd::Volume(v));
     }
@@ -962,7 +1001,7 @@ pub fn spawn(volume: f32, log_volume: bool, device: Option<String>, events: Send
             move || run(rx, tx, st, volume, device, events, wake)
         })
         .expect("spawn audio thread");
-    AudioHandle { tx, status }
+    AudioHandle { tx, status, cast: Default::default() }
 }
 
 fn run(
@@ -1137,7 +1176,8 @@ fn run(
                 status.playing.store(false, Ordering::Relaxed);
                 status.set_position(0);
             }
-            Ok(cmd @ (AudioCmd::Stop | AudioCmd::Handoff)) => {
+            Ok(cmd @ (AudioCmd::Stop | AudioCmd::StopAt(_) | AudioCmd::Handoff)) => {
+                let at = match cmd { AudioCmd::StopAt(at) => at, _ => Duration::ZERO };
                 if matches!(cmd, AudioCmd::Handoff) {
                     for f in fading.iter_mut() {
                         f.waiting = None;
@@ -1162,7 +1202,7 @@ fn run(
                     old.cancel();
                 }
                 status.playing.store(false, Ordering::Relaxed);
-                status.set_position(0);
+                status.set_position(at.as_millis() as u64);
             }
             Ok(cmd @ (AudioCmd::Seek(_) | AudioCmd::SeekLive { .. })) => {
                 let (pos, live) = match cmd {
@@ -1316,6 +1356,24 @@ mod tests {
         status.outgoing_sampled_at.store(0, Ordering::Relaxed);
         assert!(!status.outgoing_playing());
         assert_eq!(status.outgoing_position(), Duration::from_secs(42));
+    }
+
+    #[test]
+    fn buffering_a_version_keeps_the_listening_position_without_playing() {
+        let (events, _) = crossbeam_channel::unbounded();
+        let audio = spawn(0.0, false, None, events, || {});
+        audio.send(AudioCmd::StopAt(Duration::from_secs(42)));
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while audio.status.position() != Duration::from_secs(42) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(audio.status.position(), Duration::from_secs(42));
+        assert!(!audio.status.playing.load(Ordering::Relaxed));
+        audio.send(AudioCmd::Stop);
+        while !audio.status.position().is_zero() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(audio.status.position().is_zero());
     }
 
     #[test]
@@ -1557,7 +1615,7 @@ mod tests {
     #[test]
     fn log_volume_keeps_loudness_when_switched() {
         let (tx, _rx) = crossbeam_channel::unbounded();
-        let audio = AudioHandle { tx, status: Arc::new(AudioStatus::default()) };
+        let audio = AudioHandle { tx, status: Arc::new(AudioStatus::default()), cast: Default::default() };
         audio.set_volume(0.125);
         audio.set_log_volume(true);
         assert!((audio.volume() - 0.5).abs() < 1e-6);

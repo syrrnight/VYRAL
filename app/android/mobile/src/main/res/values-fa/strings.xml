@@ -83,6 +83,13 @@
     <string name="listen_together_subtitle">با یک کد موسیقی را هم‌زمان پخش کنید.</string>
     <string name="local_only_mode">فقط محلی</string>
     <string name="local_only_mode_subtitle">جستجو و پخش آنلاین می‌مانند. پسندها، دنبال‌کردن‌ها و موارد ذخیره‌شده وقتی این حالت را خاموش کنید یا به YouTube Music وصل شوید همگام‌سازی می‌شوند.</string>
+    <string name="offline_only_mode">فقط آفلاین</string>
+    <string name="offline_only_mode_subtitle">دسترسی شبکه را مسدود کنید و فقط موسیقی‌های دانلودشده را پخش کنید. پسندها، دنبال‌کردن‌ها و موارد ذخیره‌شده پس از خاموش‌کردن این حالت همگام‌سازی می‌شوند.</string>
+    <string name="onboarding_offline_only_detail">فقط از موسیقی دانلودشده استفاده کنید. دسترسی شبکه متوقف می‌شود و تغییرات کتابخانه تا خاموش‌کردن این حالت در همین دستگاه می‌مانند.</string>
+    <string name="set_as_ringtone">تنظیم به‌عنوان آهنگ زنگ</string>
+    <string name="ringtone_permission_required">به aveu اجازه دهید تنظیمات سیستم را تغییر دهد، سپس دوباره «تنظیم به‌عنوان آهنگ زنگ» را انتخاب کنید.</string>
+    <string name="ringtone_set">آهنگ زنگ پیش‌فرض تغییر کرد.</string>
+    <string name="ringtone_set_failed">این دانلود را نمی‌توان به‌عنوان آهنگ زنگ تنظیم کرد.</string>
     <plurals name="local_only_pending_count">
         <item quantity="one">%d تغییر در انتظار همگام‌سازی</item>
         <item quantity="other">%d تغییر در انتظار همگام‌سازی</item>
@@ -137,5 +144,8 @@
   <string name="navigation_bar_size_subtitle">افزایش اندازه نوار پیمایش پایین.</string>
   <string name="mini_player_size">اندازه پخش‌کننده کوچک</string>
   <string name="mini_player_size_subtitle">افزایش اندازه پخش‌کننده کوچک.</string>
+  <string name="list_scrollbar">نوار پیمایش فهرست</string>
+  <string name="list_scrollbar_subtitle">برای جابه‌جایی سریع در فهرست‌های پخش، آلبوم‌ها و دانلودها، نوار کنار صفحه را بکشید.</string>
   <string name="size_percent">%1$d%%</string>
+  <string name="update_signing_key_mismatch">این به‌روزرسانی با کلید ناشر دیگری امضا شده و نمی‌تواند جایگزین این نصب شود.</string>
 </resources>

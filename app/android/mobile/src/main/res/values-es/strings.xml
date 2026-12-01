@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">Barra de desplazamiento</string>
+    <string name="list_scrollbar_subtitle">Arrastra el borde para desplazarte rápidamente por listas de reproducción, álbumes y descargas.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">Reproduciendo</string>
     <string name="download_channel_name">Descargas</string>
@@ -109,6 +111,7 @@
     <string name="update_available">Actualización disponible: v%1$s</string>
     <string name="software_update">Actualización de software</string>
     <string name="update_available_body">aveu %1$s está disponible para descargar.</string>
+    <string name="update_signing_key_mismatch">Esta actualización está firmada con otra clave del publicador y no puede reemplazar esta instalación.</string>
     <string name="update_downloading_body">Descargando aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s está listo para instalar.</string>
     <string name="update_failed_body">No se pudo descargar aveu %1$s.</string>

@@ -8,10 +8,13 @@ use crate::backend::{Req, Resp};
 use crate::model::{ShelfKind, Track};
 use crate::ytm::HomePage;
 
-use super::{Action, App, Dialog, HomeState, LibTab, MixFrom, Page, PlayingAs, Repeat, dev_var, shuffle};
+use super::{
+    Action, App, Dialog, HomeState, LibTab, MixFrom, Page, PlayingAs, Repeat, dev_var, shuffle,
+};
 
 impl App {
     pub(super) fn pump(&mut self, now: f64) {
+        super::cast::poll(self);
         let cover = self.media_cover.lock().unwrap().take();
         if let Some((id, file)) = cover
             && self.current().is_some_and(|t| t.id == id)
@@ -19,14 +22,21 @@ impl App {
             && let Some(track) = self.playing_track().cloned()
             && let Some(m) = &mut self.media
         {
-            m.set_track(&track.title, &track.artist_line(), track.album.as_ref().map(|a| a.name.as_str()), Some(&file), track.duration);
+            m.set_track(
+                &track.title,
+                &track.artist_line(),
+                track.album.as_ref().map(|a| a.name.as_str()),
+                Some(&file),
+                track.duration,
+            );
         }
         while let Ok(r) = self.ch.resp_rx.try_recv() {
             self.on_resp(r, now);
         }
         while let Ok(ev) = self.ch.audio_rx.try_recv() {
             match ev {
-                AudioEvent::Finished { generation } if generation == self.generation && self.jam.guest() => {}
+                AudioEvent::Finished { generation }
+                    if generation == self.generation && self.jam.guest() => {}
                 AudioEvent::Finished { generation } if generation == self.generation => {
                     if self.queue.repeat == Repeat::One {
                         self.play_current();
@@ -35,7 +45,11 @@ impl App {
                     }
                 }
                 AudioEvent::Finished { .. } => {}
-                AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.queue.repeat != Repeat::One => {
+                AudioEvent::Ending { generation }
+                    if generation == self.generation
+                        && !self.jam.guest()
+                        && self.queue.repeat != Repeat::One =>
+                {
                     if let Some(from) = self.playing_track().cloned() {
                         let total = self
                             .audio
@@ -44,9 +58,18 @@ impl App {
                             .map(|d| d.as_secs_f32())
                             .or_else(|| from.duration.map(|d| d as f32))
                             .unwrap_or(0.0);
-                        let mix = self.audio.status.mix_secs(Some(std::time::Duration::from_secs_f32(total)));
+                        let mix = self
+                            .audio
+                            .status
+                            .mix_secs(Some(std::time::Duration::from_secs_f32(total)));
                         if total > 0.0 && mix > 0.5 {
-                            self.pending_mix = Some(MixFrom { track: from, total, mix, started: false, released: false });
+                            self.pending_mix = Some(MixFrom {
+                                track: from,
+                                total,
+                                mix,
+                                started: false,
+                                released: false,
+                            });
                         }
                     }
                     let before = self.playing_id().map(str::to_owned);
@@ -60,9 +83,18 @@ impl App {
                     }
                 }
                 AudioEvent::Ending { .. } => {}
-                AudioEvent::Interrupted { generation, at, reason } if generation == self.generation => self.recover(at, &reason),
+                AudioEvent::Interrupted {
+                    generation,
+                    at,
+                    reason,
+                } if generation == self.generation => self.recover(at, &reason),
                 AudioEvent::Interrupted { .. } => {}
-                AudioEvent::Upgraded { generation, id, shared, info } if generation == self.generation && self.playing_id() == Some(id.as_str()) => {
+                AudioEvent::Upgraded {
+                    generation,
+                    id,
+                    shared,
+                    info,
+                } if generation == self.generation && self.playing_id() == Some(id.as_str()) => {
                     self.backend.accept_upgrade(id, shared);
                     self.audio_info = Some((generation, info));
                 }
@@ -81,10 +113,14 @@ impl App {
         }
         while let Ok(ev) = self.ch.media_rx.try_recv() {
             match ev {
-                MediaControlEvent::Play | MediaControlEvent::Pause if self.jam.guest() => self.toggle(),
+                MediaControlEvent::Play | MediaControlEvent::Pause if self.jam.guest() => {
+                    self.toggle()
+                }
                 MediaControlEvent::Play if self.resume_at.is_some() => self.toggle(),
                 MediaControlEvent::Play => self.audio.send(AudioCmd::Resume),
-                MediaControlEvent::Pause | MediaControlEvent::Stop => self.audio.send(AudioCmd::Pause),
+                MediaControlEvent::Pause | MediaControlEvent::Stop => {
+                    self.audio.send(AudioCmd::Pause)
+                }
                 MediaControlEvent::Toggle => self.toggle(),
                 MediaControlEvent::Next => self.next(),
                 MediaControlEvent::Previous => self.prev(),
@@ -96,10 +132,16 @@ impl App {
             self.skip_streak = 0;
             self.prefetch_next();
             if self.generation == 1 {
-                if let Some(s) = std::env::var("AVEU_SEEK").ok().and_then(|v| v.parse::<f32>().ok()) {
+                if let Some(s) = std::env::var("AVEU_SEEK")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                {
                     self.audio.send(AudioCmd::Seek(Duration::from_secs_f32(s)));
                 }
-                if let Some((s, d)) = dev_var("AVEU_SEEK_LATER").and_then(|v| v.split_once('@')).and_then(|(s, d)| Some((s.parse::<f32>().ok()?, d.parse::<f32>().ok()?))) {
+                if let Some((s, d)) = dev_var("AVEU_SEEK_LATER")
+                    .and_then(|v| v.split_once('@'))
+                    .and_then(|(s, d)| Some((s.parse::<f32>().ok()?, d.parse::<f32>().ok()?)))
+                {
                     let audio = self.audio.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_secs_f32(d));
@@ -111,10 +153,15 @@ impl App {
         if self.suggest_due.is_some_and(|d| now >= d) {
             self.suggest_due = None;
             let q = self.search_text.trim().to_owned();
-            if self.forgets_pending == 0 && (!q.is_empty() || self.logged_in) {
-                self.backend.request(Req::Suggest { query: q, round: self.suggest_round });
+            if !self.offline_only && self.forgets_pending == 0 && (!q.is_empty() || self.logged_in)
+            {
+                self.backend.request(Req::Suggest {
+                    query: q,
+                    round: self.suggest_round,
+                });
             }
         }
+        self.sync_local_library(now);
     }
 
     pub(super) fn expect_search_click(&mut self, query: &str) {
@@ -125,7 +172,9 @@ impl App {
 
     fn search_click_entry(&self, a: &Action) -> Option<super::RecentSearch> {
         let r = self.search.as_ref()?;
-        let best = |thumbs: &[crate::model::Thumb]| thumbs.iter().max_by_key(|t| t.width).map(|t| t.url.clone());
+        let best = |thumbs: &[crate::model::Thumb]| {
+            thumbs.iter().max_by_key(|t| t.width).map(|t| t.url.clone())
+        };
         let song = |t: &Track| {
             Some(super::RecentSearch {
                 query: r.query.clone(),
@@ -137,7 +186,12 @@ impl App {
             })
         };
         let card = |target: &crate::model::Target| {
-            let c = r.artists.iter().chain(&r.albums).chain(&r.playlists).find(|c| c.target == *target)?;
+            let c = r
+                .artists
+                .iter()
+                .chain(&r.albums)
+                .chain(&r.playlists)
+                .find(|c| c.target == *target)?;
             Some(super::RecentSearch {
                 query: r.query.clone(),
                 target: Some(target.clone()),
@@ -159,10 +213,13 @@ impl App {
         if !self.search_pending || !matches!(self.page, Page::Search(_)) {
             return;
         }
-        let Some(entry) = self.search_click_entry(a) else { return };
+        let Some(entry) = self.search_click_entry(a) else {
+            return;
+        };
         self.search_pending = false;
         self.recent_searches.retain(|s| {
-            s.target.as_ref() != entry.target.as_ref() && !(s.target.is_none() && s.query.eq_ignore_ascii_case(&entry.query))
+            s.target.as_ref() != entry.target.as_ref()
+                && !(s.target.is_none() && s.query.eq_ignore_ascii_case(&entry.query))
         });
         self.recent_searches.insert(0, entry);
         self.recent_searches.truncate(8);
@@ -170,23 +227,89 @@ impl App {
 
     fn on_resp(&mut self, r: Resp, now: f64) {
         match r {
-            Resp::Home(page) => self.on_home(page),
-            Resp::HomeMore(page) => {
+            Resp::Home(page) => {
+                if self.offline_only {
+                    self.load_offline_pages();
+                } else {
+                    self.on_home(page);
+                }
+            }
+            Resp::ShelfMore { source, result } => self.on_shelf_more(source, result),
+            Resp::HomePicks(picks) if !self.offline_only => {
+                let mut seen: HashSet<_> = self
+                    .home_picks
+                    .iter()
+                    .filter_map(crate::top_picks::Pick::key)
+                    .collect();
+                self.home_picks.extend(
+                    picks
+                        .into_iter()
+                        .filter(|pick| pick.key().is_some_and(|key| seen.insert(key))),
+                );
+            }
+            Resp::HomePicks(_) => {}
+            Resp::HomePicksMore { seeds, result } if !self.offline_only => {
+                self.home_picks_more_pending = false;
+                self.home_picks_seeds.extend(seeds);
+                match result {
+                    Ok(picks) => {
+                        let mut seen: HashSet<_> = self
+                            .home_picks
+                            .iter()
+                            .filter_map(crate::top_picks::Pick::key)
+                            .collect();
+                        self.home_picks.extend(
+                            picks
+                                .into_iter()
+                                .filter(|pick| pick.key().is_some_and(|key| seen.insert(key))),
+                        );
+                    }
+                    Err(error) => {
+                        self.home_picks_more_failed = true;
+                        self.toast(error);
+                    }
+                }
+            }
+            Resp::HomePicksMore { .. } => {}
+            Resp::HomeStation {
+                destination,
+                generation,
+                tracks,
+            } => {
+                if self.generation == generation
+                    && self.home_station_pending.as_ref() == Some(&(destination, generation))
+                {
+                    self.home_station_pending = None;
+                    match tracks {
+                        Ok(tracks) => {
+                            self.queue_source = None;
+                            self.play_list(tracks, 0);
+                        }
+                        Err(error) => self.toast(error),
+                    }
+                }
+            }
+            Resp::HomeMore(page) if !self.offline_only => {
                 if let Some(h) = &mut self.home {
                     h.shelves.extend(page.shelves);
                     h.continuation = page.continuation;
                     h.loading_more = None;
                 }
             }
-            Resp::Moods(m) => self.moods = Some(m),
+            Resp::HomeMore(_) => self.load_offline_pages(),
+            Resp::Moods(m) if !self.offline_only => self.moods = Some(m),
+            Resp::Moods(_) => {}
+            Resp::Mixes(mixes) => self.mixes = Some(mixes),
             Resp::Mood(m) => {
                 self.mood = Some(m);
                 self.loading = false;
             }
-            Resp::Explore(e) => {
+            Resp::Explore(e) if !self.offline_only => {
+                self.shelf_loads = Default::default();
                 self.explore = Some(e);
                 self.loading = false;
             }
+            Resp::Explore(_) => self.load_offline_pages(),
             Resp::YoutubeSearch { query, tracks } => self.youtube_results = Some((query, tracks)),
             Resp::RadioSearch { query, tracks } => self.radio_search.receive(query, tracks),
             Resp::Search(r) => {
@@ -207,7 +330,11 @@ impl App {
                     self.suggest_due = Some(now);
                 }
             }
-            Resp::Suggest { query, round, terms } => {
+            Resp::Suggest {
+                query,
+                round,
+                terms,
+            } => {
                 if round == self.suggest_round && self.forgets_pending == 0 {
                     self.suggest_cache.retain(|(q, _)| q != &query);
                     self.suggest_cache.push_back((query.clone(), terms.clone()));
@@ -221,7 +348,13 @@ impl App {
                 }
             }
             Resp::Collection { load, c, more } => self.collection_in(load, c, more),
-            Resp::CollectionMore { id, load, tracks, set_ids, more } => self.collection_more(id, load, tracks, set_ids, more),
+            Resp::CollectionMore {
+                id,
+                load,
+                tracks,
+                set_ids,
+                more,
+            } => self.collection_more(id, load, tracks, set_ids, more),
             Resp::Artist(a) => {
                 if matches!(&self.page, Page::Artist(id) if *id != a.id) {
                     return;
@@ -231,7 +364,10 @@ impl App {
                 }
                 let apple_key = format!("artist:{}", a.id);
                 let answered = self.apple_artists.get(&a.id).is_some_and(Option::is_some);
-                let cooling = self.apple_missed.get(&apple_key).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(120));
+                let cooling = self
+                    .apple_missed
+                    .get(&apple_key)
+                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(120));
                 if !answered && !cooling {
                     let id = a.id.clone();
                     let name = a.name.clone();
@@ -243,16 +379,119 @@ impl App {
             }
             Resp::Library(mut l) => {
                 if l.playlists_failed {
-                    l.playlists = self.library.as_ref().map(|o| o.playlists.clone()).or_else(|| self.sidebar_cache.clone()).unwrap_or_default();
+                    l.playlists = self
+                        .library
+                        .as_ref()
+                        .map(|o| o.playlists.clone())
+                        .or_else(|| self.sidebar_cache.clone())
+                        .unwrap_or_default();
                 }
                 if l.albums_failed {
-                    l.albums = self.library.as_ref().map(|o| o.albums.clone()).unwrap_or_default();
+                    l.albums = self
+                        .library
+                        .as_ref()
+                        .map(|o| o.albums.clone())
+                        .unwrap_or_default();
+                }
+                if l.artists_failed {
+                    l.artists = self
+                        .library
+                        .as_ref()
+                        .map(|o| o.artists.clone())
+                        .unwrap_or_default();
                 }
                 self.library = Some(l);
                 self.loading = false;
             }
+            Resp::SubscriptionChanged {
+                channel_id,
+                followed,
+                error,
+            } => {
+                if let Some(error) = error {
+                    if let Some(subscription) = self
+                        .artist
+                        .as_mut()
+                        .and_then(|artist| artist.subscription.as_mut())
+                        .filter(|subscription| subscription.channel_id == channel_id)
+                    {
+                        subscription.subscribed = !followed;
+                    }
+                    self.toast(format!("Couldn't update artist follow: {error}"));
+                } else {
+                    if let Some(subscription) = self
+                        .artist
+                        .as_mut()
+                        .and_then(|artist| artist.subscription.as_mut())
+                        .filter(|subscription| subscription.channel_id == channel_id)
+                    {
+                        subscription.subscribed = followed;
+                    }
+                    self.request_library();
+                    self.toast(if followed {
+                        "Artist followed"
+                    } else {
+                        "Artist unfollowed"
+                    });
+                }
+            }
+            Resp::LocalPlaylistSynced {
+                snapshot,
+                remote_id,
+                error,
+            } => self.on_local_playlist_synced(snapshot, remote_id, error, now),
+            Resp::LibraryChangeSynced { change, error } => {
+                if self.local_sync_inflight.as_ref() == Some(&change) {
+                    self.local_sync_inflight = None;
+                }
+                if let Some(error) = error {
+                    self.local_sync_retry_at = now + 30.0;
+                    log::warn!("queued library change wasn't synced; it will be retried: {error}");
+                } else {
+                    self.local_library.remove_if_current(&change);
+                    self.local_library.save(self.backend.data_dir());
+                    self.local_sync_retry_at = now;
+                    if let crate::model::LibraryMutation::FollowArtist {
+                        browse_id,
+                        channel_id,
+                        followed,
+                        ..
+                    } = &change.mutation
+                        && let Some(artist) = self
+                            .artist
+                            .as_mut()
+                            .filter(|artist| artist.id == *browse_id)
+                    {
+                        artist.subscription = Some(crate::backend::Subscription {
+                            channel_id: channel_id.clone(),
+                            subscribed: *followed,
+                        });
+                    }
+                    let (account, profile) = self.library_scope();
+                    let more_for_account = account.as_deref().is_some_and(|account| {
+                        !self
+                            .local_library
+                            .pending_for(account, profile.as_deref())
+                            .is_empty()
+                    });
+                    if !more_for_account {
+                        self.request_library();
+                        if matches!(&change.mutation, crate::model::LibraryMutation::Rate { .. }) {
+                            self.request_liked(true);
+                        }
+                    }
+                    if self
+                        .local_library
+                        .pending_count_for(account.as_deref(), profile.as_deref())
+                        == 0
+                    {
+                        self.toast("Local library changes synced");
+                    }
+                }
+            }
             Resp::History(h) => {
                 self.history = Some(h);
+                self.radio_search.invalidate();
                 self.loading = false;
             }
             Resp::Uploads(t) => {
@@ -266,17 +505,36 @@ impl App {
                 self.toast(format!("Downloaded \u{201c}{title}\u{201d}"));
             }
             Resp::DownloadedAll { name, done, failed } => {
-                let songs = |n: usize| if n == 1 { "1 song".to_owned() } else { format!("{n} songs") };
+                let songs = |n: usize| {
+                    if n == 1 {
+                        "1 song".to_owned()
+                    } else {
+                        format!("{n} songs")
+                    }
+                };
                 self.toast(match (done, failed) {
                     (0, 0) => format!("\u{201c}{name}\u{201d} is already downloaded"),
                     (d, 0) => format!("Downloaded {} from \u{201c}{name}\u{201d}", songs(d)),
-                    (d, f) => format!("Downloaded {}; {} couldn't be downloaded", songs(d), songs(f)),
+                    (d, f) => format!(
+                        "Downloaded {}; {} couldn't be downloaded",
+                        songs(d),
+                        songs(f)
+                    ),
                 });
             }
             Resp::Uploaded { done, failed } => {
-                let songs = |n: usize| if n == 1 { "1 song".to_owned() } else { format!("{n} songs") };
+                let songs = |n: usize| {
+                    if n == 1 {
+                        "1 song".to_owned()
+                    } else {
+                        format!("{n} songs")
+                    }
+                };
                 self.toast(match (done, failed.len()) {
-                    (_, 0) => format!("Uploaded {}. It can take a minute for YouTube Music to process them.", songs(done)),
+                    (_, 0) => format!(
+                        "Uploaded {}. It can take a minute for YouTube Music to process them.",
+                        songs(done)
+                    ),
                     (0, _) => format!("Upload failed: {}", failed.join(", ")),
                     _ => format!("Uploaded {}; failed: {}", songs(done), failed.join(", ")),
                 });
@@ -285,13 +543,25 @@ impl App {
                 if self.shown().is_some_and(|t| t.id == video_id) {
                     let available = self.lyric_prefs.available(&lyrics);
                     let shown = self.lyric_prefs.choose(&video_id, &lyrics);
-                    let missing: Vec<&str> = self.lyric_prefs.order.iter().filter(|(p, on)| *on && !available.contains(p)).map(|(p, _)| p.key()).collect();
+                    let missing: Vec<&str> = self
+                        .lyric_prefs
+                        .order
+                        .iter()
+                        .filter(|(p, on)| *on && !available.contains(p))
+                        .map(|(p, _)| p.key())
+                        .collect();
                     log::info!(
                         "lyrics: showing {} ({}/{}); available: {}; no lyrics from: {}",
                         shown.map_or("nothing", |p| p.key()),
-                        shown.and_then(|p| available.iter().position(|x| *x == p)).map_or(0, |i| i + 1),
+                        shown
+                            .and_then(|p| available.iter().position(|x| *x == p))
+                            .map_or(0, |i| i + 1),
                         available.len(),
-                        available.iter().map(|p| p.key()).collect::<Vec<_>>().join(", "),
+                        available
+                            .iter()
+                            .map(|p| p.key())
+                            .collect::<Vec<_>>()
+                            .join(", "),
                         missing.join(", ")
                     );
                     self.lyrics = Some((video_id, lyrics));
@@ -303,13 +573,20 @@ impl App {
                     self.segments = Some((video_id, segments));
                 }
             }
-            Resp::LyricsExtras { video_id, source, target, extras } => {
+            Resp::LyricsExtras {
+                video_id,
+                source,
+                target,
+                extras,
+            } => {
                 if self.shown().is_some_and(|t| t.id == video_id) {
                     self.lyrics_extras = Some((video_id, source, target, extras));
                 }
             }
             Resp::Art { key, art } => {
-                if self.mix_hold().is_none() && self.current_id() == Some(key.as_str()) {
+                if let Some(url) = key.strip_prefix("replay-mesh:") {
+                    self.replay_art.insert(url.to_owned(), Some(art));
+                } else if self.mix_hold().is_none() && self.current_id() == Some(key.as_str()) {
                     self.accent = art.accent;
                     if let Some(bg) = &self.bg {
                         bg.set_art(art);
@@ -337,7 +614,8 @@ impl App {
                 match signature {
                     Some(s) => {
                         self.signature_missed.remove(&key);
-                        self.signature_images.insert(key, (s.width, s.height, s.rgba));
+                        self.signature_images
+                            .insert(key, (s.width, s.height, s.rgba));
                     }
                     None => {
                         self.signature_missed.insert(key, std::time::Instant::now());
@@ -364,23 +642,37 @@ impl App {
                     *state = Some(clip.map_or(super::VideoState::Failed, super::VideoState::Saved));
                 }
             }
-            Resp::VideoOf { generation, listed, video } => {
+            Resp::VideoOf {
+                generation,
+                listed,
+                video,
+            } => {
                 if generation == self.generation && self.current_id() == Some(listed.as_str()) {
                     self.video_of = Some((listed, video.clone()));
                     if std::mem::take(&mut self.video_wanted) {
                         self.play_video_version();
                     } else if let Some(v) = video {
-                        self.backend.request(Req::Prefetch { video_id: v.id.clone(), song_of: None, track: Some(v.clone()) });
-                        self.backend.request(Req::Video { id: v.id, height: self.video_height });
+                        self.backend.request(Req::Prefetch {
+                            video_id: v.id.clone(),
+                            song_of: None,
+                            track: Some(v.clone()),
+                        });
+                        self.backend.request(Req::Video {
+                            id: v.id,
+                            height: self.video_height,
+                        });
                     }
                 }
             }
-            Resp::Canvas { key, url } => {
+            Resp::Canvas { key, artwork } => {
                 self.apple_waiting.remove(&key);
-                match url {
-                    Some(url) => {
+                match artwork {
+                    Some(artwork) => {
                         self.apple_missed.remove(&key);
-                        self.apple_covers.insert(key, Some(url));
+                        if self.apple_covers.len() >= 64 {
+                            self.apple_covers.clear();
+                        }
+                        self.apple_covers.insert(key, Some(artwork));
                     }
                     None => {
                         self.apple_missed.insert(key, std::time::Instant::now());
@@ -411,7 +703,9 @@ impl App {
                 }
             }
             Resp::Liked { video_id, like } => {
-                self.lists.edits.confirm_likes(std::slice::from_ref(&video_id), &[]);
+                self.lists
+                    .edits
+                    .confirm_likes(std::slice::from_ref(&video_id), &[]);
                 if like {
                     self.liked.insert(video_id);
                 }
@@ -424,24 +718,49 @@ impl App {
                         && picks.iter().any(|t| t.id == seed)
                     {
                         h.picks_expanded = true;
-                        let mut seen: HashSet<String> = picks.iter().map(|t| t.id.clone()).collect();
-                        picks.extend(tracks.into_iter().filter(|t| seen.insert(t.id.clone())).take(24));
+                        let mut seen: HashSet<String> =
+                            picks.iter().map(|t| t.id.clone()).collect();
+                        picks.extend(
+                            tracks
+                                .into_iter()
+                                .filter(|t| seen.insert(t.id.clone()))
+                                .take(24),
+                        );
                     }
                 }
             }
-            Resp::LikeProgress { taken, done, total, like } => {
+            Resp::LikeProgress {
+                taken,
+                done,
+                total,
+                like,
+            } => {
                 if !like {
-                    let tracks: Vec<Track> = taken.iter().filter_map(|id| self.unliking.remove(id)).collect();
+                    let tracks: Vec<Track> = taken
+                        .iter()
+                        .filter_map(|id| self.unliking.remove(id))
+                        .collect();
                     self.set_liked(&tracks, false);
                 }
                 if done == 0 {
                     self.toast("Waiting for the transfer to finish adding to Liked Music…");
                 } else if total > 1 && done < total {
-                    let note = if self.backend.api().limited() { " (YouTube Music is limiting requests; waiting)" } else { "" };
-                    self.toast(format!("{} {done} of {total} songs…{note}", if like { "Liking" } else { "Removing likes:" }));
+                    let note = if self.backend.api().limited() {
+                        " (YouTube Music is limiting requests; waiting)"
+                    } else {
+                        ""
+                    };
+                    self.toast(format!(
+                        "{} {done} of {total} songs…{note}",
+                        if like { "Liking" } else { "Removing likes:" }
+                    ));
                 }
             }
-            Resp::LikedMany { video_ids, failed, like } => self.on_liked_many(video_ids, failed, like),
+            Resp::LikedMany {
+                video_ids,
+                failed,
+                like,
+            } => self.on_liked_many(video_ids, failed, like),
             Resp::PlaylistCreated { id, songs } => {
                 self.request_library();
                 self.toast(match songs {
@@ -460,15 +779,31 @@ impl App {
                     *busy = false;
                 }
             }
-            Resp::PlayingAs { generation, listed, song } => {
+            Resp::PlayingAs {
+                generation,
+                listed,
+                song,
+            } => {
                 if generation == self.generation
                     && self.current_id() == Some(listed.as_str())
                     && let Some(track) = self.current().cloned()
                 {
                     let shown = match song {
                         Some(song) => {
-                            let song = Track { album: song.album.or(track.album.clone()), thumbs: if song.thumbs.is_empty() { track.thumbs.clone() } else { song.thumbs }, ..song };
-                            self.playing_as = Some(PlayingAs { generation, listed: track.id.clone(), song: song.clone() });
+                            let song = Track {
+                                album: song.album.or(track.album.clone()),
+                                thumbs: if song.thumbs.is_empty() {
+                                    track.thumbs.clone()
+                                } else {
+                                    song.thumbs
+                                },
+                                ..song
+                            };
+                            self.playing_as = Some(PlayingAs {
+                                generation,
+                                listed: track.id.clone(),
+                                song: song.clone(),
+                            });
                             song
                         }
                         None => {
@@ -497,12 +832,23 @@ impl App {
                 self.account_avatar = photo.or(self.account_avatar.take());
             }
             Resp::Channels(c) => self.channels = Some(c),
-            Resp::SwitchedChannel { page_id, epoch, error } => {
-                let name = self.switching_to.take().unwrap_or_else(|| "another channel".to_owned());
+            Resp::SwitchedChannel {
+                page_id,
+                epoch,
+                error,
+            } => {
+                let name = self
+                    .switching_to
+                    .take()
+                    .unwrap_or_else(|| "another channel".to_owned());
                 match error {
                     Some(e) => self.toast(e),
                     None => {
-                        let channels = self.channels.take().map(|c| crate::backend::Channels { current: page_id, epoch, ..c });
+                        let channels = self.channels.take().map(|c| crate::backend::Channels {
+                            current: page_id,
+                            epoch,
+                            ..c
+                        });
                         let asked = self.channels_asked;
                         self.on_resp(Resp::LoggedIn(true), now);
                         (self.channels, self.channels_asked) = (channels, asked);
@@ -516,12 +862,39 @@ impl App {
     }
 
     fn on_home(&mut self, page: HomePage) {
+        self.radio_search.invalidate();
+        self.shelf_loads = Default::default();
+        if self
+            .home_picks_built
+            .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(3600))
+        {
+            let local = self
+                .replay_stats
+                .summary(super::replay::ReplayPeriod::ThisMonth)
+                .songs
+                .into_iter()
+                .map(|s| s.track)
+                .collect();
+            self.home_picks_built = Some(std::time::Instant::now());
+            self.backend.request(Req::HomePicks {
+                shelves: page.shelves.clone(),
+                local,
+            });
+        }
         if self.account_avatar.is_none() {
-            self.account_avatar = page.shelves.iter().find(|s| s.title == "Listen again").and_then(|s| s.strap_thumb.clone());
+            self.account_avatar = page
+                .shelves
+                .iter()
+                .find(|s| s.title == "Listen again")
+                .and_then(|s| s.strap_thumb.clone());
         }
         let mut chips = page.chips;
         if chips.is_empty() {
-            chips = self.home.as_ref().map(|h| h.chips.clone()).unwrap_or_default();
+            chips = self
+                .home
+                .as_ref()
+                .map(|h| h.chips.clone())
+                .unwrap_or_default();
         }
         self.home = Some(HomeState {
             chips,
@@ -539,21 +912,36 @@ impl App {
 
     fn on_liked_many(&mut self, video_ids: Vec<String>, failed: Vec<String>, like: bool) {
         if !like {
-            let rest: Vec<Track> = video_ids.iter().filter_map(|id| self.unliking.remove(id)).collect();
+            let rest: Vec<Track> = video_ids
+                .iter()
+                .filter_map(|id| self.unliking.remove(id))
+                .collect();
             self.set_liked(&rest, false);
             for id in &failed {
                 self.unliking.remove(id);
             }
         }
-        log::debug!("like={like} answered: {} taken, {} refused {:?}", video_ids.len(), failed.len(), failed.iter().take(5).collect::<Vec<_>>());
+        log::debug!(
+            "like={like} answered: {} taken, {} refused {:?}",
+            video_ids.len(),
+            failed.len(),
+            failed.iter().take(5).collect::<Vec<_>>()
+        );
         self.lists.edits.confirm_likes(&video_ids, &failed);
         if !failed.is_empty() {
             self.request_liked(true);
         }
         let count = video_ids.len();
-        let mut msg = format!("{} {count} {}", if like { "Liked" } else { "Removed like from" }, if count == 1 { "song" } else { "songs" });
+        let mut msg = format!(
+            "{} {count} {}",
+            if like { "Liked" } else { "Removed like from" },
+            if count == 1 { "song" } else { "songs" }
+        );
         if count == 0 {
-            msg = format!("YouTube Music refused all {} songs; try again in a while", failed.len());
+            msg = format!(
+                "YouTube Music refused all {} songs; try again in a while",
+                failed.len()
+            );
         } else if !failed.is_empty() {
             msg += &format!("; YouTube Music refused {}", failed.len());
         }
@@ -631,6 +1019,8 @@ impl App {
         self.sidebar_cache = None;
         self.library = None;
         self.history = None;
+        self.mixes = None;
+        self.mixes_asked = false;
         self.uploads = None;
         self.lists.clear();
         self.lists.edits = Default::default();
@@ -642,14 +1032,49 @@ impl App {
             self.refresh();
         }
         self.home = None;
+        self.shelf_loads = Default::default();
+        self.home_picks.clear();
+        self.home_picks_more_pending = false;
+        self.home_picks_more_failed = false;
+        self.home_picks_seeds.clear();
+        self.home_picks_built = None;
+        self.home_station_pending = None;
         self.home_loading = true;
         self.backend.request(Req::Home(None));
         if v {
             self.request_library();
             self.request_liked(false);
             self.backend.request(Req::Account);
+            if self.page == Page::Radio {
+                self.backend.request(Req::History);
+                self.mixes_asked = true;
+                self.backend.request(Req::Mixes);
+            }
         }
         self.toast(if v { "Signed in" } else { "Signed out" });
+        if v {
+            if let Some((account_id, profile_id)) = self.backend.api().library_scope()
+                && self
+                    .local_library
+                    .bind_unassigned(&account_id, profile_id.as_deref())
+            {
+                self.local_library.save(self.backend.data_dir());
+            }
+            let (account, profile) = self.library_scope();
+            self.liked =
+                self.local_library
+                    .liked_ids(&self.liked, account.as_deref(), profile.as_deref());
+            self.local_sync_inflight = None;
+            self.playlist_sync_inflight = None;
+            self.local_sync_retry_at = 0.0;
+        } else {
+            self.local_sync_inflight = None;
+            self.playlist_sync_inflight = None;
+            self.local_sync_retry_at = 0.0;
+            self.liked =
+                self.local_library
+                    .liked_ids(&std::collections::HashSet::new(), None, None);
+        }
     }
 
     fn on_error(&mut self, e: String) {
@@ -692,7 +1117,13 @@ mod account_block_tests {
     fn account_errors_stop_instead_of_skipping() {
         assert!(account_block("sign in to play this song", false).is_some());
         assert!(account_block("sign in to play this song", true).is_none());
-        assert!(account_block("This video is only available to Music Premium members", true).is_some());
+        assert!(
+            account_block(
+                "This video is only available to Music Premium members",
+                true
+            )
+            .is_some()
+        );
         assert!(account_block("decode: end of stream", false).is_none());
     }
 }

@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">Barra di scorrimento</string>
+    <string name="list_scrollbar_subtitle">Trascina la barra sul bordo per scorrere rapidamente playlist, album e download.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">In riproduzione</string>
     <string name="download_channel_name">Download</string>
@@ -131,6 +133,7 @@
     <string name="update_available">Aggiornamento disponibile: v%1$s</string>
     <string name="software_update">Aggiornamento software</string>
     <string name="update_available_body">aveu %1$s è disponibile per il download.</string>
+    <string name="update_signing_key_mismatch">Questo aggiornamento è firmato con una chiave del publisher diversa e non può sostituire questa installazione.</string>
     <string name="update_downloading_body">Download di aveu %1$s in corso…</string>
     <string name="update_ready_body">aveu %1$s è pronto da installare.</string>
     <string name="update_failed_body">Impossibile scaricare aveu %1$s.</string>

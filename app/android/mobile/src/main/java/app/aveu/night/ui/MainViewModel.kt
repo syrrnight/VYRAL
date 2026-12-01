@@ -114,12 +114,10 @@ import app.aveu.night.data.sources.AddonSource
 import app.aveu.night.data.sources.SourceKind
 import app.aveu.night.data.sources.SourceRegistry
 import app.aveu.night.data.sources.SourceResolver
-import app.aveu.night.data.sources.TrackMatcher
 import app.aveu.night.playback.AudioCache
 import app.aveu.night.playback.BoundedContextRequests
 import app.aveu.night.playback.DirectSourceGate
 import app.aveu.night.playback.contextEntryKey
-import app.aveu.night.playback.StreamChoice
 import app.aveu.night.ui.screens.CACHE_FOLDER_BROWSE_ID
 import app.aveu.night.data.LocalGroup
 import app.aveu.night.data.LocalGroups
@@ -186,6 +184,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _topPicksLoading = MutableStateFlow(false)
     val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
     private var topPicksJob: Job? = null
+    private var topPicksMoreJob: Job? = null
+    private val topPickSeeds = mutableSetOf<String>()
+    private val _topPicksLoadingMore = MutableStateFlow(false)
+    val topPicksLoadingMore = _topPicksLoadingMore.asStateFlow()
+    private val _radioStations = MutableStateFlow<List<Song>>(emptyList())
+    val radioStations = _radioStations.asStateFlow()
+    private var radioStationsJob: Job? = null
+
+    fun randomizeRadio() {
+        if (radioStationsJob?.isActive == true) return
+        val identity = listenerKey()
+        radioStationsJob = viewModelScope.launch {
+            val local = localTaste().songs
+            val homeState = if (_home.value is UiState.Loading && local.isEmpty() && (_history.value as? UiState.Success)?.data.isNullOrEmpty()) {
+                withTimeoutOrNull(8_000) { _home.first { it !is UiState.Loading } } ?: _home.value
+            } else _home.value
+            val home = (homeState as? UiState.Success)?.data.orEmpty().ifEmpty {
+                YtMusicRepository.exploreContent().getOrNull().orEmpty()
+            }
+            val homeSongs = home.flatMap(HomeShelf::items).mapNotNull { item -> item.videoId?.let { Song(videoId = it, title = item.title, artist = item.subtitle, thumbnailUrl = item.thumbnailUrl) } }
+            val candidates = (_history.value as? UiState.Success)?.data.orEmpty() + local + homeSongs
+            val seed = candidates.randomOrNull()
+            val related = seed?.let { YtMusicRepository.radio(it.videoId).getOrNull().orEmpty() }.orEmpty()
+            val old = _radioStations.value.map(Song::videoId).toSet()
+            val stations = (related + candidates).distinctBy(Song::videoId).shuffled().sortedBy { it.videoId in old }.take(12)
+            if (identity == listenerKey() && stations.isNotEmpty()) _radioStations.value = stations
+        }
+    }
 
     private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
     val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
@@ -637,7 +663,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = combine(
         combine(_library, PendingLibraryChanges.changes) { state, changes -> state to changes },
-        combine(AppSettings.localOnlyMode, _signedIn) { localOnly, signedIn -> localOnly to signedIn },
+        combine(
+            combine(AppSettings.localOnlyMode, AppSettings.offlineOnlyMode) { localOnly, offlineOnly -> localOnly || offlineOnly },
+            _signedIn,
+        ) { writesDeferred, signedIn -> writesDeferred to signedIn },
         combine(_activeAccountId, _activeProfileId) { accountId, profileId -> accountId to profileId },
     ) { stateAndChanges, mode, identity ->
         val (state, changes) = stateAndChanges
@@ -740,7 +769,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             YtMusicRepository.releaseLibraryState(
                 browseId,
-                localOnly = AppSettings.localOnlyMode.value,
+                localOnly = AppSettings.libraryWritesDeferred,
             ).getOrNull()?.let { state ->
                 _releaseLibrary.value += (browseId to state)
             }
@@ -749,7 +778,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves the release [browseId] to the library or takes it out, as [toggleLibrary] does for a page. */
     fun toggleReleaseLibrary(browseId: String) {
-        val localOnly = AppSettings.localOnlyMode.value
+        val localOnly = AppSettings.libraryWritesDeferred
         if (!localOnly && !requireSignIn()) return
         viewModelScope.launch {
             val current = releaseLibrary.value[browseId]
@@ -827,7 +856,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * registered, and people tap again.
      */
     fun setLike(videoId: String, status: LikeStatus, song: Song? = null) {
-        val localOnly = AppSettings.localOnlyMode.value
+        val localOnly = AppSettings.libraryWritesDeferred
         if (!localOnly && !requireSignIn()) return
         val previous = likeStatusOf(videoId)
         if (previous == status) return
@@ -928,7 +957,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** As [toggleLike], for the thumb-down. */
     fun toggleDislike(videoId: String): LikeStatus? {
-        if (!AppSettings.localOnlyMode.value && !requireSignIn()) return null
+        if (!AppSettings.libraryWritesDeferred && !requireSignIn()) return null
         val previous = likeStatusOf(videoId)
         setLike(
             videoId,
@@ -954,7 +983,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * control on it to have been tapped, so this is a no-op rather than a guess.
      */
     fun toggleLibrary(browseId: String) {
-        val localOnly = AppSettings.localOnlyMode.value
+        val localOnly = AppSettings.libraryWritesDeferred
         if (!localOnly && !requireSignIn()) return
         val current = detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: return
         val target = !current.saved
@@ -991,7 +1020,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * never offered a subscribe button — a signed-out response among them.
      */
     fun toggleSubscription(browseId: String) {
-        val localOnly = AppSettings.localOnlyMode.value
+        val localOnly = AppSettings.libraryWritesDeferred
         if (!localOnly && !requireSignIn()) return
         val current = detailStack.value
             .firstOrNull { it.browseId == browseId }?.subscription ?: return
@@ -1260,7 +1289,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * playlist the user has to add to again.
      */
     fun createPlaylist(title: String, privacy: PlaylistPrivacy, song: Song? = null) {
-        if (AppSettings.localOnlyMode.value) {
+        if (AppSettings.libraryWritesDeferred) {
             val name = title.trim().ifBlank { text(R.string.new_playlist) }
             app.aveu.night.data.spotify.LocalPlaylistStore.savePlaylist(name, listOfNotNull(song))
             return
@@ -1740,7 +1769,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var previousSyncTrigger: PendingLibrarySyncState? = null
         viewModelScope.launch {
             combine(
-                AppSettings.localOnlyMode,
+                combine(AppSettings.localOnlyMode, AppSettings.offlineOnlyMode) { localOnly, offlineOnly -> localOnly || offlineOnly },
                 _signedIn,
                 _activeAccountId,
                 _activeProfileId,
@@ -1791,6 +1820,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         loadHome()
+        viewModelScope.launch {
+            AppSettings.offlineOnlyMode.drop(1).collect {
+                loadHome()
+                if (exploreRequested) loadExplore()
+            }
+        }
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
@@ -1951,6 +1986,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadExplore() {
         exploreRequested = true
+        if (AppSettings.offlineOnlyMode.value) {
+            _explore.value = UiState.Success(emptyList())
+            _exploreShelves.value = UiState.Loading
+            viewModelScope.launch {
+                _exploreShelves.value = UiState.Success(loadOfflineRecommendationShelves())
+            }
+            return
+        }
         _explore.value = UiState.Loading
         _exploreShelves.value = UiState.Loading
         viewModelScope.launch { fetchExploreContent() }
@@ -1959,6 +2002,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var exploreRequested = false
 
     private suspend fun fetchExploreContent() = coroutineScope {
+        if (AppSettings.offlineOnlyMode.value) {
+            _explore.value = UiState.Success(emptyList())
+            _exploreShelves.value = UiState.Success(loadOfflineRecommendationShelves())
+            return@coroutineScope
+        }
         launch { fetchExplore() }
         launch { fetchExploreShelves() }
     }
@@ -2015,10 +2063,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchExploreShelves() {
-        _exploreShelves.value = YtMusicRepository.homeSupplement("FEmusic_explore").fold(
+        val identity = listenerKey()
+        val state = YtMusicRepository.exploreContent().fold(
             onSuccess = { UiState.Success(it.filter { shelf -> shelf.items.isNotEmpty() }) },
             onFailure = { UiState.Error(it.friendly()) },
         )
+        if (identity == listenerKey()) _exploreShelves.value = state
     }
 
     /**
@@ -2078,7 +2128,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadHome() {
+        if (AppSettings.offlineOnlyMode.value) {
+            val generation = homeLoadGeneration.incrementAndGet()
+            topPicksJob?.cancel()
+            topPicksMoreJob?.cancel()
+            _topPicks.value = emptyList()
+            _topPicksLoading.value = false
+            _topPicksLoadingMore.value = false
+            _home.value = UiState.Loading
+            homeContinuation = null
+            homeSeenTitles.clear()
+            _homeLoadingMore.value = false
+            _homeRecentlyPlayedLoading.value = false
+            _homePendingShelves.value = 0
+            viewModelScope.launch {
+                val shelves = loadOfflineRecommendationShelves()
+                if (generation == homeLoadGeneration.get() && AppSettings.offlineOnlyMode.value) {
+                    _home.value = UiState.Success(shelves)
+                }
+            }
+            return
+        }
         val identity = listenerKey()
+        radioStationsJob?.cancel()
+        _radioStations.value = emptyList()
         val generation = homeLoadGeneration.incrementAndGet()
         _home.value = UiState.Loading
         homeContinuation = null
@@ -2144,7 +2217,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * makes no requests for it at all. [rebuild] builds one regardless.
      */
     private fun loadTopPicks(identity: String?, rebuild: Boolean) {
+        if (AppSettings.offlineOnlyMode.value) {
+            _topPicks.value = emptyList()
+            _topPicksLoading.value = false
+            return
+        }
         topPicksJob?.cancel()
+        topPicksMoreJob?.cancel()
+        topPickSeeds.clear()
+        _topPicksLoadingMore.value = false
         val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
         val slot = topPicksSlot()
         topPicksJob = viewModelScope.launch {
@@ -2183,12 +2264,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The hour the row on screen was built in, e.g. `2026-10-21T15`. */
     private var topPicksSlotShown: String? = null
 
+    fun loadMoreTopPicks() {
+        if (AppSettings.offlineOnlyMode.value) return
+        if (topPicksMoreJob?.isActive == true || topPicksJob?.isActive == true) return
+        val identity = listenerKey()
+        _topPicksLoadingMore.value = true
+        topPicksMoreJob = viewModelScope.launch {
+            try {
+                val home = (_home.value as? UiState.Success)?.data.orEmpty()
+                val more = TopPicks.more(home, _topPicks.value.orEmpty(), topPickSeeds.toSet(), localTaste().songs)
+                if (identity != listenerKey()) return@launch
+                topPickSeeds += more.seeds
+                val previous = _topPicks.value.orEmpty()
+                val seen = previous.mapNotNull { it.watch?.videoId }.toSet()
+                _topPicks.value = previous + more.picks.filterNot { it.watch?.videoId in seen }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w("aveu", "More recommendations failed: ${e.message}") }
+            finally { _topPicksLoadingMore.value = false }
+        }
+    }
+
     /**
      * Called when the app comes back to the foreground: if the clock has
      * crossed into a new hour since the row on screen was built, build the
      * next one. A no-op otherwise, and while one is building.
      */
     fun refreshTopPicksIfStale() {
+        if (AppSettings.offlineOnlyMode.value) return
         if (topPicksJob?.isActive == true) return
         if (topPicksSlotShown == null || topPicksSlotShown == topPicksSlot()) return
         loadTopPicks(listenerKey(), rebuild = false)
@@ -2199,6 +2301,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         "${now.toLocalDate()}T%02d".format(now.hour)
 
     private suspend fun buildTopPicks(): List<TopPick>? {
+        if (AppSettings.offlineOnlyMode.value) return emptyList()
         // Home's first page may already hold the account's mixes; give it a
         // moment to land so the builder reads them off it instead of asking.
         val shelves = withTimeoutOrNull(8_000L) { _home.first { it !is UiState.Loading } }
@@ -2221,6 +2324,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             artists = month.artists.take(10).map { ArtistRef(name = it.title, browseId = it.browseId) },
             songs = month.songs.take(5).map { it.song },
             genres = month.genres.take(3).map { it.title },
+        )
+    }
+
+    private suspend fun loadOfflineRecommendationShelves(): List<HomeShelf> {
+        val context = getApplication<Application>()
+        val media = buildList {
+            addAll(runCatching { Downloads.getDownloadedSongs(context) }.getOrDefault(emptyList()))
+            addAll(runCatching { LocalMediaRepository.getLocalMusic(context) }.getOrDefault(emptyList()))
+            addAll(runCatching { LocalMediaRepository.getLocalVideos(context) }.getOrDefault(emptyList()))
+        }.distinctBy { it.localUri ?: it.videoId }
+
+        val playlists = buildList {
+            OfflinePlaylists.playlists.value.filter { it.songs.isNotEmpty() }.forEach { playlist ->
+                add(
+                    ShelfItem(
+                        title = playlist.title,
+                        subtitle = context.getString(R.string.local_playlist_subtitle, playlist.songs.size),
+                        thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl },
+                        videoId = null,
+                        browseId = playlist.browseId,
+                    ),
+                )
+            }
+            app.aveu.night.data.spotify.LocalPlaylistStore.playlists.value.forEach { playlist ->
+                add(
+                    ShelfItem(
+                        title = playlist.title,
+                        subtitle = context.getString(R.string.local_playlist_subtitle, playlist.songs.size),
+                        thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl },
+                        videoId = null,
+                        browseId = playlist.browseId,
+                    ),
+                )
+            }
+        }
+        val preferred = runCatching {
+            ListeningStats.summary(ReplayPeriod.THIS_MONTH).songs.map { it.song.videoId }
+        }.getOrDefault(emptyList())
+        return offlineRecommendationShelves(
+            media = media,
+            playlistItems = playlists,
+            preferredIds = preferred,
+            madeForYouTitle = context.getString(R.string.offline_recommendations),
+            musicTitle = context.getString(R.string.offline_local_music),
+            videosTitle = context.getString(R.string.offline_local_videos),
+            playlistsTitle = context.getString(R.string.offline_local_playlists),
         )
     }
 
@@ -2255,6 +2404,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
+        if (AppSettings.offlineOnlyMode.value) {
+            _home.value = UiState.Success(loadOfflineRecommendationShelves())
+            return@coroutineScope
+        }
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
@@ -2278,6 +2431,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * loaded — [homeContinuation] covers all three by construction.
      */
     fun loadMoreHome() {
+        if (AppSettings.offlineOnlyMode.value) return
         val token = homeContinuation ?: return
         if (_homeLoadingMore.value) return
         val identity = listenerKey()
@@ -2935,28 +3089,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // and never takes the YouTube path — warming either half of
                 // this for one would be work nothing asks for.
                 if (SourceRegistry.parseTrackKey(audio.videoId) != null) return@runCatching
-                // JioSaavn first, on the same reasoning as the queue's
-                // read-ahead: it is the copy that will actually be played if it
-                // has the track, so warming YouTube's URL instead warms the one
-                // that loses. Pinned through [StreamChoice] so playback opens
-                // this very stream rather than racing for it again — see
-                // [SourceResolver.prefetchSubstitute], which requires it.
-                val warmed = SourceResolver.prefetchSubstitute(
-                    TrackMatcher.Target(
-                        title = audio.title,
-                        artist = audio.artist,
-                        durationSec = TrackMatcher.secondsOf(audio.durationText),
-                        album = audio.albumName,
-                        isExplicit = audio.isExplicit,
-                        isVideo = audio.isVideo,
-                    ),
-                )
-                if (warmed != null) {
-                    StreamChoice.remember(audio.videoId, warmed, substituted = true)
-                    return@runCatching
-                }
-                // Disabled, or hasn't got it: the tap path falls back to
-                // YouTube, so that is what is worth having ready.
                 StreamResolver.resolve(audio.videoId)
             }
         }
@@ -3197,7 +3329,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             subscriberCountText = page.subscriberCountText
                             monthlyListenerCount = page.monthlyListenerCount
                             subscription = page.subscription ?: if (
-                                AppSettings.localOnlyMode.value && browseId.startsWith("UC")
+                                AppSettings.libraryWritesDeferred && browseId.startsWith("UC")
                             ) {
                                 SubscriptionState(browseId, subscribed = false)
                             } else null
@@ -3242,7 +3374,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 suggested = page.suggested.withArtwork(thumbnailUrl ?: artwork)
                                 library = page.library ?: page.libraryTargetId
                                     ?.takeIf {
-                                        AppSettings.localOnlyMode.value &&
+                                        AppSettings.libraryWritesDeferred &&
                                             resolved in setOf(BrowseType.ALBUM, BrowseType.PLAYLIST)
                                     }
                                     ?.let { LibraryState(it, saved = false) }

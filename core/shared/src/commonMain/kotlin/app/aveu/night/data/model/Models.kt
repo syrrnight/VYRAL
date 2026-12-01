@@ -481,6 +481,8 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    /** Local file URI when this card is from device storage rather than a catalogue. */
+    val localUri: String? = null,
 )
 
 /**

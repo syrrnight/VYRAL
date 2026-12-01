@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="list_scrollbar">פס גלילה ברשימות</string>
+    <string name="list_scrollbar_subtitle">גררו את הפס שבקצה המסך כדי לעבור במהירות בין שירים ברשימות השמעה, באלבומים ובהורדות.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">מתנגן כעת</string>
     <string name="download_channel_name">הורדות</string>
@@ -110,6 +112,7 @@
     <string name="update_available">עדכון זמין: גרסה %1$s</string>
     <string name="software_update">עדכון תוכנה</string>
     <string name="update_available_body">aveu %1$s זמין להורדה.</string>
+    <string name="update_signing_key_mismatch">העדכון חתום במפתח אחר של המפרסם ואינו יכול להחליף את ההתקנה הזו.</string>
     <string name="update_downloading_body">מוריד את aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s מוכן להתקנה.</string>
     <string name="update_failed_body">לא ניתן היה להוריד את aveu %1$s.</string>

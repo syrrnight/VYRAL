@@ -10,6 +10,8 @@ mod art;
 mod audio;
 mod automix;
 mod backend;
+mod cast;
+mod canvas;
 mod bidi;
 mod deeplink;
 mod discord;
@@ -36,6 +38,7 @@ mod shader;
 mod sponsorblock;
 mod stream;
 mod theme;
+mod top_picks;
 mod transfer;
 mod translate;
 mod tray;
@@ -46,6 +49,7 @@ mod webmusic;
 mod ytdlp;
 mod ytm;
 mod vault;
+mod version;
 mod ytmapi;
 
 use std::sync::{Arc, OnceLock};
@@ -76,11 +80,11 @@ fn main() -> eframe::Result {
         }
     }
     let mut show_requested = false;
-    if let Some(code) = deeplink::from_args() {
-        if deeplink::forward_to_running(&code) {
+    if let Some(link) = deeplink::from_args() {
+        if deeplink::forward_to_running(&link.uri()) {
             return Ok(());
         }
-        deeplink::push(code);
+        deeplink::push(link);
     } else if deeplink::forward_show() {
         return Ok(());
     } else {

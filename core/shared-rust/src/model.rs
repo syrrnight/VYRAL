@@ -108,6 +108,44 @@ pub struct Card {
     pub links: Vec<Link>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum LocalRating {
+    Like,
+    Dislike,
+    Clear,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LibraryMutation {
+    Rate { track: Track, rating: LocalRating },
+    SaveCollection { browse_id: String, remote_id: String, card: Card, saved: bool },
+    FollowArtist { browse_id: String, channel_id: String, card: Card, followed: bool },
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PendingLibraryChange {
+    pub mutation: LibraryMutation,
+    pub account_id: Option<String>,
+    pub profile_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LocalPlaylist {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub tracks: Vec<Track>,
+    pub account_id: Option<String>,
+    pub profile_id: Option<String>,
+    pub remote_id: Option<String>,
+    pub base_tracks: Vec<String>,
+    pub revision: u64,
+    pub synced_revision: u64,
+    pub deleted: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShelfKind {
     Cards(Vec<Card>),
@@ -120,6 +158,19 @@ pub struct Shelf {
     pub strapline: Option<String>,
     pub strap_thumb: Option<String>,
     pub kind: ShelfKind,
+    pub more: Option<ShelfPage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ShelfPage {
+    Continuation(String),
+    Browse { id: String, params: Option<String> },
+}
+
+pub struct ShelfBatch {
+    pub cards: Vec<Card>,
+    pub tracks: Vec<Track>,
+    pub next: Option<ShelfPage>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

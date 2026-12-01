@@ -6,7 +6,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import app.aveu.night.BuildConfig
+import app.aveu.night.R
 import app.aveu.night.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -303,22 +307,86 @@ object AppUpdateChecker {
             _download.value = DownloadState.Failed("Downloaded APK is not ${context.packageName}")
             return
         }
+        val signingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val signedArchive = runCatching {
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlags)
+        }.getOrNull()
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, signingFlags)
+        }.getOrNull()
+        if (signedArchive == null || installed == null || !signersCanUpdate(installed, signedArchive)) {
+            _download.value = DownloadState.Failed(
+                context.getString(R.string.update_signing_key_mismatch),
+            )
+            return
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        context.startActivity(
-            Intent(Intent.ACTION_INSTALL_PACKAGE)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                .putExtra(Intent.EXTRA_RETURN_RESULT, true)
-                .addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK,
-                ),
-        )
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_INSTALL_PACKAGE)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                    .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                    .addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_ACTIVITY_NEW_TASK,
+                    ),
+            )
+        }.onFailure { error ->
+            _download.value = DownloadState.Failed(error.message ?: "Could not open the system installer")
+        }
     }
 
     /** Whether a downloaded APK's package is the one installed; an unreadable archive is not. */
     internal fun isExpectedPackage(archivePackage: String?, ownPackage: String): Boolean =
         archivePackage != null && archivePackage == ownPackage
+
+    /** Android only accepts an in-place update signed by the installed publisher key. */
+    internal fun signersCanUpdate(installed: PackageInfo, candidate: PackageInfo): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            val installedSigners = signatureDigests(installed.signatures)
+            return installedSigners.isNotEmpty() && installedSigners == signatureDigests(candidate.signatures)
+        }
+
+        val installedInfo = installed.signingInfo ?: return false
+        val candidateInfo = candidate.signingInfo ?: return false
+        val installedCurrent = signatureDigests(installedInfo.apkContentsSigners)
+        val candidateCurrent = signatureDigests(candidateInfo.apkContentsSigners)
+        return signerSetsAllowUpdate(
+            installedCurrent = installedCurrent,
+            installedHistory = signatureDigests(installedInfo.signingCertificateHistory),
+            installedHasMultipleSigners = installedInfo.hasMultipleSigners(),
+            candidateCurrent = candidateCurrent,
+            candidateHistory = signatureDigests(candidateInfo.signingCertificateHistory),
+            candidateHasMultipleSigners = candidateInfo.hasMultipleSigners(),
+        )
+    }
+
+    internal fun signerSetsAllowUpdate(
+        installedCurrent: Set<String>,
+        installedHistory: Set<String>,
+        installedHasMultipleSigners: Boolean,
+        candidateCurrent: Set<String>,
+        candidateHistory: Set<String>,
+        candidateHasMultipleSigners: Boolean,
+    ): Boolean {
+        if (installedCurrent.isEmpty() || candidateCurrent.isEmpty()) return false
+        if (installedCurrent == candidateCurrent) return true
+        if (installedHasMultipleSigners || candidateHasMultipleSigners) return false
+        return installedCurrent.any(candidateHistory::contains) ||
+            candidateCurrent.any(installedHistory::contains)
+    }
+
+    private fun signatureDigests(signatures: Array<Signature>?): Set<String> =
+        signatures.orEmpty().map { signature ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xff) }
+        }.toSet()
 
     /** A version split into its numeric dotted parts and whether it carries a "-suffix" (e.g. "-beta2"). */
     private data class ParsedVersion(val parts: List<Int>, val preRelease: String?)

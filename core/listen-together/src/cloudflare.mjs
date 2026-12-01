@@ -26,6 +26,7 @@ import {
   statsResponse,
   validCode,
 } from "./core.mjs";
+import { shareResponse } from "./shares.mjs";
 
 const DIRECTORY_KEY = "listen-together";
 const STATS_TTL_MS = 30_000;
@@ -58,6 +59,10 @@ export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (request.method === "GET") {
+        const share = shareResponse(url.pathname);
+        if (share) return share;
+      }
       if (request.method === "GET" && url.pathname === "/api/stats") {
         const directory = env.PARTY_DIRECTORY.getByName(DIRECTORY_KEY);
         return statsResponse(await directory.listenerCounts());

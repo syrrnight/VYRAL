@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">Barre de défilement</string>
+    <string name="list_scrollbar_subtitle">Faites glisser le bord pour parcourir rapidement vos playlists, albums et téléchargements.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">Lecture en cours</string>
     <string name="download_channel_name">Téléchargements</string>
@@ -109,6 +111,7 @@
     <string name="update_available">Mise à jour disponible : v%1$s</string>
     <string name="software_update">Mise à jour logicielle</string>
     <string name="update_available_body">aveu %1$s est disponible au téléchargement.</string>
+    <string name="update_signing_key_mismatch">Cette mise à jour est signée avec une autre clé de l’éditeur et ne peut pas remplacer cette installation.</string>
     <string name="update_downloading_body">Téléchargement de aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s est prêt à être installé.</string>
     <string name="update_failed_body">Impossible de télécharger aveu %1$s.</string>

@@ -632,11 +632,14 @@ class SourcesTest {
     }
 
     @Test
-    fun `migration removes the retired confih recommendation and preserves other sources`() {
+    fun `migration removes the retired default recommendation and preserves other sources`() {
+        val retiredEndpointSha256 = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("https://retired.example".toByteArray())
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         val retiredDefault = SourceConfig(
             kind = SourceKind.ADDON,
             label = "aveu Hi-Res",
-            baseUrl = "https://bitchord.confih.tech/",
+            baseUrl = "https://retired.example/",
             enabled = true,
             checkValidLossless = true,
             requiresDifferentClientAuth = true,
@@ -651,7 +654,8 @@ class SourcesTest {
         val migrated = SourceRegistry.sourcesForInit(
             listOf(retiredDefault, customSource),
             forceJioSaavnOff = false,
-            removeConfihDefault = true,
+            removeRetiredDefaultAddon = true,
+            retiredDefaultUrlSha256 = retiredEndpointSha256,
         )
 
         assertFalse(migrated.contains(retiredDefault))
@@ -1174,32 +1178,6 @@ class SourcesTest {
     fun `an unstated rendition is not worth keeping`() {
         assertFalse(SourceResolver.beatsYouTubeAac(StreamFormat()))
         assertFalse(SourceResolver.beatsYouTubeAac(StreamFormat(codec = "mp4")))
-    }
-
-    // ---- Which sources are worth asking before a track is played ------------
-
-    /**
-     * Read-ahead resolves the track *after* the one playing, so a source that
-     * needs ten seconds to answer is usually still answering when the listener
-     * arrives — and a wasted module resolve costs a QuickJS engine and several
-     * backend searches, where a wasted JioSaavn one costs a round trip. Only
-     * JioSaavn earns the speculative ask.
-     */
-    @Test
-    fun `only the quick source is worth resolving ahead of playback`() {
-        assertTrue(SourceKind.JIOSAAVN.worthPrefetching)
-        assertFalse(SourceKind.MODULE.worthPrefetching)
-        assertFalse(SourceKind.CUSTOM_MODULE.worthPrefetching)
-    }
-
-    /**
-     * YouTube is warmed ahead of time too, but through its own read-ahead,
-     * which speaks video ids and needs no cross-source match. Marking it here
-     * would send it through the substitution path to find itself.
-     */
-    @Test
-    fun `youtube is not prefetched as a substitute for itself`() {
-        assertFalse(SourceKind.YOUTUBE.worthPrefetching)
     }
 
     // ---- Racing the sources -------------------------------------------------

@@ -11,6 +11,10 @@ if (-not $versionMatch.Success) {
     throw 'Could not read the desktop app version from Cargo.toml.'
 }
 $version = $versionMatch.Groups[1].Value
+if ($version -notmatch '^(?<product>\d+\.\d+\.\d+)(?:-nightly\.\d+)?$') {
+    throw "Unsupported desktop release version '$version'."
+}
+$productVersion = $Matches.product
 
 if (-not $WixDirectory) {
     $WixDirectory = $env:WIX3_HOME
@@ -33,7 +37,7 @@ New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 $wixobj = Join-Path $objDir 'aveu.wixobj'
 $msi = Join-Path $appRoot "target\aveu-setup-$version.msi"
 
-& (Join-Path $WixDirectory 'candle.exe') -nologo -arch x64 "-dVersion=$version" "-dBinDir=$binDir" "-dAppRoot=$appRoot" -out $wixobj (Join-Path $PSScriptRoot 'aveu.wxs')
+& (Join-Path $WixDirectory 'candle.exe') -nologo -arch x64 "-dVersion=$productVersion" "-dBinDir=$binDir" "-dAppRoot=$appRoot" -out $wixobj (Join-Path $PSScriptRoot 'aveu.wxs')
 if ($LASTEXITCODE -ne 0) {
     throw "WiX candle failed with exit code $LASTEXITCODE."
 }

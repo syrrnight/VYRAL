@@ -23,6 +23,8 @@
     <string name="navigation_bar_size_subtitle">Increase the bottom navigation bar size.</string>
     <string name="mini_player_size">Mini player size</string>
     <string name="mini_player_size_subtitle">Increase the mini player size.</string>
+    <string name="list_scrollbar">List scrollbar</string>
+    <string name="list_scrollbar_subtitle">Drag the edge to move quickly through playlists, albums and downloads.</string>
     <string name="size_percent">%1$d%%</string>
     <string name="search">Search</string>
     <string name="clear_search">Clear search</string>
@@ -164,6 +166,7 @@
     <string name="update_available">Update available: v%1$s</string>
     <string name="software_update">Software Update</string>
     <string name="update_available_body">aveu %1$s is available to download.</string>
+    <string name="update_signing_key_mismatch">This update is signed with a different publisher key and cannot replace this installation.</string>
     <string name="update_downloading_body">Downloading aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s is ready to install.</string>
     <string name="update_failed_body">Couldn’t download aveu %1$s.</string>
@@ -382,6 +385,17 @@
     <string name="app_icon_white_on_black">White on black</string>
     <string name="local_only_mode" translatable="false">Local Only</string>
     <string name="local_only_mode_subtitle" translatable="false">Search and streaming stay online. Likes, follows, and saved releases sync when you turn this off or connect YouTube Music.</string>
+    <string name="offline_only_mode" translatable="false">Offline Only</string>
+    <string name="offline_only_mode_subtitle" translatable="false">Block network access and play downloaded music. Likes, follows, and saved releases stay on this device and sync after you turn this off.</string>
+    <string name="onboarding_offline_only_detail" translatable="false">Use downloaded music only. Network access stops, and library changes wait here until you turn this off.</string>
+    <string name="offline_recommendations" translatable="false">Made for offline listening</string>
+    <string name="offline_local_music" translatable="false">Music on this device</string>
+    <string name="offline_local_videos" translatable="false">Videos on this device</string>
+    <string name="offline_local_playlists" translatable="false">Your local playlists</string>
+    <string name="set_as_ringtone" translatable="false">Set as ringtone</string>
+    <string name="ringtone_permission_required" translatable="false">Allow aveu to change system settings, then choose Set as ringtone again.</string>
+    <string name="ringtone_set" translatable="false">Default ringtone updated.</string>
+    <string name="ringtone_set_failed" translatable="false">This download could not be set as a ringtone.</string>
     <plurals name="local_only_pending_count" translatable="false">
         <item quantity="one">%d change waiting to sync</item>
         <item quantity="other">%d changes waiting to sync</item>

@@ -292,4 +292,7 @@
     <string name="queue_download">Download</string>
     <string name="queue_selection_remove">Remove</string>
     <string name="queue_add_all_to_playlist">Add all to playlist</string>
+    <string name="load_more_recommendations">Load more recommendations</string>
+    <string name="loading_recommendations">Loading recommendations…</string>
+    <string name="radio_randomize">Randomize stations</string>
 </resources>

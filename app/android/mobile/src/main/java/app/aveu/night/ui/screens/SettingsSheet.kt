@@ -278,6 +278,7 @@ fun SettingsScreen(
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
     val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
+    val showListScrollbar by AppSettings.showListScrollbar.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
     val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
@@ -346,6 +347,7 @@ fun SettingsScreen(
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
     val localOnlyMode by AppSettings.localOnlyMode.collectAsStateWithLifecycle()
+    val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsStateWithLifecycle()
     val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsStateWithLifecycle()
 
     // Read here so the row can say "In a party · ABC123" rather than making
@@ -1160,6 +1162,18 @@ fun SettingsScreen(
                     subtitle = stringResource(R.string.mini_player_size_subtitle),
                 )
             }
+            val scrollbarTitle = stringResource(R.string.list_scrollbar)
+            row(scrollbarTitle, "scrollbar", "side bar", "fast scroll", "playlist", "album", "downloads") {
+                SettingsRow(
+                    icon = SfIcons.Reorder,
+                    title = scrollbarTitle,
+                    subtitle = stringResource(R.string.list_scrollbar_subtitle),
+                    trailing = {
+                        IosSwitch(checked = showListScrollbar, onCheckedChange = AppSettings::setShowListScrollbar)
+                    },
+                    onClick = { AppSettings.setShowListScrollbar(!showListScrollbar) },
+                )
+            }
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
                 SettingsRow(
@@ -1681,6 +1695,21 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setLocalOnlyMode(!localOnlyMode) },
+                )
+            }
+            val offlineOnlyTitle = stringResource(R.string.offline_only_mode)
+            row(offlineOnlyTitle, "offline", "downloaded", "network", "sync") {
+                SettingsRow(
+                    icon = SfIcons.CloudOff,
+                    title = offlineOnlyTitle,
+                    subtitle = stringResource(R.string.offline_only_mode_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = offlineOnlyMode,
+                            onCheckedChange = AppSettings::setOfflineOnlyMode,
+                        )
+                    },
+                    onClick = { AppSettings.setOfflineOnlyMode(!offlineOnlyMode) },
                 )
             }
             val replayTitle = stringResource(R.string.replay)

@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,11 +84,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aveu.night.R
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.AppUpdateChecker
 import app.aveu.night.data.settings.ThemeMode
 import app.aveu.night.playback.smart.AutomixModels
 import app.aveu.night.sharedui.resources.Res
 import app.aveu.night.sharedui.resources.ic_google_g
 import org.jetbrains.compose.resources.painterResource
+import kotlinx.coroutines.launch
 import app.aveu.night.ui.icons.AveuIcons
 import app.aveu.night.ui.icons.AveuBrand
 import app.aveu.night.ui.player.MeshGradientBackground
@@ -298,6 +301,7 @@ private fun ColumnScope.NamePage(
 @Composable
 private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) {
     val localOnly by AppSettings.localOnlyMode.collectAsStateWithLifecycle()
+    val offlineOnly by AppSettings.offlineOnlyMode.collectAsStateWithLifecycle()
     val keepPlaylistsUpdated by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val wifiOnly by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val listenTogether by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
@@ -305,10 +309,12 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
     val avoidRepeats by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val cellularCanvas by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val nightly by AppSettings.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
+    val updateScope = rememberCoroutineScope()
     val models by AppSettings.automixModelDownloadsEnabled.collectAsStateWithLifecycle()
     val appearance by AppSettings.themeMode.collectAsStateWithLifecycle()
     val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
     val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
+    val showListScrollbar by AppSettings.showListScrollbar.collectAsStateWithLifecycle()
 
     Spacer(Modifier.height(16.dp))
     BackButton(onBack)
@@ -376,6 +382,12 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
             onValueChange = AppSettings::setMiniPlayerScale,
         )
         SetupToggle(
+            title = stringResource(R.string.list_scrollbar),
+            subtitle = stringResource(R.string.list_scrollbar_subtitle),
+            checked = showListScrollbar,
+            onCheckedChange = AppSettings::setShowListScrollbar,
+        )
+        SetupToggle(
             title = stringResource(R.string.sync_downloaded_playlists),
             subtitle = stringResource(R.string.onboarding_keep_playlists_detail),
             checked = keepPlaylistsUpdated,
@@ -418,10 +430,19 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
             onCheckedChange = AppSettings::setLocalOnlyMode,
         )
         SetupToggle(
+            title = stringResource(R.string.offline_only_mode),
+            subtitle = stringResource(R.string.onboarding_offline_only_detail),
+            checked = offlineOnly,
+            onCheckedChange = AppSettings::setOfflineOnlyMode,
+        )
+        SetupToggle(
             title = stringResource(R.string.nightly_updates),
             subtitle = stringResource(R.string.nightly_updates_subtitle),
             checked = nightly,
-            onCheckedChange = AppSettings::setNightlyUpdatesEnabled,
+            onCheckedChange = { enabled ->
+                AppSettings.setNightlyUpdatesEnabled(enabled)
+                updateScope.launch { AppUpdateChecker.check() }
+            },
         )
         SetupToggle(
             title = stringResource(R.string.onboarding_models_title),

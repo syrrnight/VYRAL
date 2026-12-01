@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,7 @@ import app.aveu.night.ui.tv.personalization.AppThemeOption
 import app.aveu.night.ui.tv.theme.TvDimensions
 import app.aveu.night.ui.tv.theme.TvGlass
 import app.aveu.night.ui.tv.theme.TvType
+import kotlinx.coroutines.launch
 
 // Discord Rich Presence is hidden on TV for now; TvDiscordDialog is kept for when it returns.
 private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Scrobbling, LyricsSources, Update, About }
@@ -80,6 +82,8 @@ fun TvSettingsScreen(
     val signedIn by viewModel.signedIn.collectAsState()
     val account by viewModel.account.collectAsState()
     val localOnlyMode by AppSettings.localOnlyMode.collectAsState()
+    val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsState()
+    val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
     val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsState()
 
     val automix by AppSettings.smartFadeEnabled.collectAsState()
@@ -112,6 +116,7 @@ fun TvSettingsScreen(
     var invalidSource by remember { mutableStateOf(false) }
     var deleteModel by remember { mutableStateOf<app.aveu.night.playback.smart.AutomixModels.Model?>(null) }
     val update by AppUpdateChecker.available.collectAsState()
+    val updateScope = rememberCoroutineScope()
 
     Row(
         modifier = modifier
@@ -177,6 +182,16 @@ fun TvSettingsScreen(
                         blurb = listOfNotNull(localOnlySubtitle, pendingSubtitle).joinToString(" · ")
                     },
                     onClick = { AppSettings.setLocalOnlyMode(!localOnlyMode) },
+                )
+            }
+            item {
+                val offlineOnlySubtitle = stringResource(R.string.offline_only_mode_subtitle)
+                TvListRow(
+                    title = stringResource(R.string.offline_only_mode),
+                    leadingIcon = SfIcons.CloudOff,
+                    value = onOff(offlineOnlyMode),
+                    onFocused = { blurb = offlineOnlySubtitle },
+                    onClick = { AppSettings.setOfflineOnlyMode(!offlineOnlyMode) },
                 )
             }
 
@@ -438,7 +453,22 @@ fun TvSettingsScreen(
                 )
             }
 
-            item { TvListHeader("General") }
+            item { TvListHeader("Software updates") }
+            item {
+                val nightlyTitle = stringResource(R.string.nightly_updates)
+                val nightlySubtitle = stringResource(R.string.nightly_updates_subtitle)
+                TvListRow(
+                    title = nightlyTitle,
+                    leadingIcon = SfIcons.Download,
+                    value = onOff(nightlyUpdates),
+                    onFocused = { blurb = nightlySubtitle },
+                    onClick = {
+                        val enabled = !nightlyUpdates
+                        AppSettings.setNightlyUpdatesEnabled(enabled)
+                        updateScope.launch { AppUpdateChecker.check() }
+                    },
+                )
+            }
             if (update != null) {
                 item {
                     TvListRow(
@@ -449,6 +479,7 @@ fun TvSettingsScreen(
                     )
                 }
             }
+            item { TvListHeader("General") }
             item {
                 TvListRow(
                     title = "Set Up Again",

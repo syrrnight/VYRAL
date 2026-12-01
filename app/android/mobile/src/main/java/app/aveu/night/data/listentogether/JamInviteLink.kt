@@ -55,7 +55,12 @@ object JamInviteLink {
         val query = uri.rawQuery
         val server = extractQueryParam(query, "server")?.let { sanitizeServerUrl(it) }
 
-        // Accept old shared links while emitting the aveu scheme for new invites.
+        val webInvite = Regex("^/invite/([A-Za-z0-9]{6})/?$").matchEntire(uri.path.orEmpty())
+        if (scheme == "https" && host == "aveu.syrrnight.workers.dev" && webInvite != null) {
+            val code = cleanCode(webInvite.groupValues[1]) ?: return null
+            return ParsedJamInvite(code = code, serverUrl = server)
+        }
+
         if ((scheme == CUSTOM_SCHEME || scheme == LEGACY_CUSTOM_SCHEME) && host == CUSTOM_HOST) {
             val pathPart = uri.path.orEmpty().trim('/').takeIf { it.isNotBlank() }
             val candidate = pathPart ?: extractQueryParam(query, "code") ?: return null
@@ -66,7 +71,14 @@ object JamInviteLink {
         return null
     }
 
-    fun url(code: String, customServer: String? = null): String = schemeUrl(code, customServer)
+    fun url(code: String, customServer: String? = null): String {
+        val normalized = code.uppercase()
+        return if (customServer.isNullOrBlank()) {
+            "https://aveu.syrrnight.workers.dev/invite/$normalized"
+        } else {
+            schemeUrl(normalized, customServer)
+        }
+    }
 
     fun schemeUrl(code: String, customServer: String? = null): String {
         val normalizedCode = code.uppercase()

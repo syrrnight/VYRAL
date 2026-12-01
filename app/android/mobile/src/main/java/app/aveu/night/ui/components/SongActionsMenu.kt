@@ -7,6 +7,14 @@ import androidx.compose.ui.layout.ContentScale
 import app.aveu.night.R
 
 import android.net.Uri
+import android.content.ContentValues
+import android.content.Intent
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -72,7 +80,10 @@ import app.aveu.night.ui.components.thumbnailBorder
 import app.aveu.night.ui.theme.ArtworkPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import android.webkit.MimeTypeMap
 
 /**
  * Long-press menu for a track, in the shape music apps normally use.
@@ -555,6 +566,78 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
                 onClick = onDownload,
             )
         }
+    }
+
+    val ringtoneSource = file
+    if (ringtoneSource != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ActionRow(
+            icon = SfIcons.MusicNote,
+            label = stringResource(R.string.set_as_ringtone),
+            accent = palette.accent,
+        ) {
+            scope.launch {
+                if (!Settings.System.canWrite(context)) {
+                    Toast.makeText(context, context.getString(R.string.ringtone_permission_required), Toast.LENGTH_LONG).show()
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    return@launch
+                }
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                    installRingtone(context, ringtoneSource, song)
+                    }
+                }.onSuccess { ringtone ->
+                    RingtoneManager.setActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE, ringtone)
+                    Toast.makeText(context, context.getString(R.string.ringtone_set), Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, context.getString(R.string.ringtone_set_failed), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+}
+
+private fun installRingtone(context: android.content.Context, source: Uri, song: Song): Uri {
+    val resolver = context.contentResolver
+    val type = resolver.getType(source) ?: "audio/mp4"
+    val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+        ?: source.lastPathSegment?.substringAfterLast('.', "")?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,5}")) }
+        ?: "m4a"
+    val name = "${song.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifBlank { "Track" }} - ${song.videoId}.$extension"
+    val folder = "${Environment.DIRECTORY_RINGTONES}/aveu"
+    val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    val existing = resolver.query(
+        collection,
+        arrayOf(MediaStore.Audio.Media._ID),
+        "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+        arrayOf(name, "$folder/"),
+        null,
+    )?.use { cursor -> if (cursor.moveToFirst()) Uri.withAppendedPath(collection, cursor.getLong(0).toString()) else null }
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, type)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+        put(MediaStore.Audio.Media.IS_RINGTONE, 1)
+        put(MediaStore.Audio.Media.IS_NOTIFICATION, 0)
+        put(MediaStore.Audio.Media.IS_ALARM, 0)
+        put(MediaStore.Audio.Media.IS_MUSIC, 0)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val destination = existing?.also { resolver.update(it, values, null, null) }
+        ?: checkNotNull(resolver.insert(collection, values)) { "Could not create ringtone" }
+    try {
+        resolver.openInputStream(source).use { input ->
+            checkNotNull(input) { "Downloaded audio is unavailable" }.use { stream ->
+                checkNotNull(resolver.openOutputStream(destination, "wt")) { "Could not write ringtone" }.use(stream::copyTo)
+            }
+        }
+        resolver.update(destination, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        return destination
+    } catch (failure: Throwable) {
+        if (existing == null) resolver.delete(destination, null, null)
+        throw failure
     }
 }
 

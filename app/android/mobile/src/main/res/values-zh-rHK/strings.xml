@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">清單捲動軸</string>
+    <string name="list_scrollbar_subtitle">拖曳邊緣的捲動軸，快速瀏覽播放清單、專輯和下載內容。</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">正在播放</string>
     <string name="download_channel_name">下載</string>
@@ -103,6 +105,7 @@
     <string name="update_available">有可用更新：v%1$s</string>
     <string name="software_update">軟體更新</string>
     <string name="update_available_body">aveu %1$s 現已可供下載。</string>
+    <string name="update_signing_key_mismatch">此更新由不同的發行者金鑰簽署，無法取代目前的安裝。</string>
     <string name="update_downloading_body">正在下載 aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s 已準備好安裝。</string>
     <string name="update_failed_body">無法下載 aveu %1$s。</string>

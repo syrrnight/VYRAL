@@ -20,6 +20,7 @@ struct Web {
 }
 
 pub struct Api {
+    version_maps: std::sync::Mutex<std::collections::HashMap<(String, String), crate::version::Timeline>>,
     file: PathBuf,
     web: tokio::sync::Mutex<Option<Web>>,
     account: RwLock<Option<Arc<Session>>>,
@@ -50,6 +51,7 @@ impl Api {
         let file = data_dir.join("ytmapi.json");
         let web = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Web>(&b).ok());
         Self {
+            version_maps: Default::default(),
             file,
             web: tokio::sync::Mutex::new(web),
             account: RwLock::new(Session::load(data_dir).map(Arc::new)),
@@ -67,6 +69,20 @@ impl Api {
 
     pub fn account(&self) -> Option<Arc<Session>> {
         self.account.read().unwrap().clone()
+    }
+
+    pub fn remember_version_map(&self, from: &str, to: &str, map: crate::version::Timeline) {
+        let mut maps = self.version_maps.lock().unwrap();
+        maps.insert((to.to_owned(), from.to_owned()), map.inverted());
+        maps.insert((from.to_owned(), to.to_owned()), map);
+    }
+
+    pub fn version_position(&self, from: &str, to: &str, at: Duration) -> Duration {
+        self.version_maps.lock().unwrap().get(&(from.to_owned(), to.to_owned())).map_or(at, |map| map.map(at))
+    }
+
+    pub fn library_scope(&self) -> Option<(String, Option<String>)> {
+        self.account().map(|session| (session.library_account_id(), session.channel().map(str::to_owned)))
     }
 
     pub fn epoch(&self) -> u64 {

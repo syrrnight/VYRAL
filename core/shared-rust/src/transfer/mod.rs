@@ -20,6 +20,10 @@ const PLAYLIST_MAX: usize = 5000;
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const VAULT: &str = "spotify sp_dc";
 
+pub(crate) fn spotify_cookie(data_dir: &Path) -> Option<String> {
+    crate::vault::get(VAULT, data_dir).and_then(|bytes| String::from_utf8(bytes).ok())
+}
+
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Search {
     Pending,
@@ -256,7 +260,7 @@ impl Transfer {
     }
 
     fn cookie(&self) -> Option<String> {
-        crate::vault::get(VAULT, &self.data_dir).and_then(|b| String::from_utf8(b).ok())
+        spotify_cookie(&self.data_dir)
     }
 
     pub fn load_account(self: &Arc<Self>, rt: &crate::backend::Backend) {

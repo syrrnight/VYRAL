@@ -40,6 +40,8 @@ class JamInviteLinkTest {
     fun `rejects other hosts schemes paths and malformed codes`() {
         assertNull(JamInviteLink.parse("https://example.com/invite/ABC123"))
         assertNull(JamInviteLink.parse("https://example.com/invite/ABC123"))
+        assertNull(JamInviteLink.parse("http://aveu.syrrnight.workers.dev/invite/ABC123"))
+        assertNull(JamInviteLink.parse("https://aveu.syrrnight.workers.dev/invite/ABC123/extra"))
         assertNull(JamInviteLink.parse("aveu://elsewhere/ABC123"))
         assertNull(JamInviteLink.parse("aveu://party/"))
         assertNull(JamInviteLink.parse("aveu://party/ABC123/extra"))
@@ -49,9 +51,16 @@ class JamInviteLinkTest {
     @Test
     fun `builds the canonical share URL`() {
         assertEquals(
-            "aveu://party/ABC123",
+            "https://aveu.syrrnight.workers.dev/invite/ABC123",
             JamInviteLink.url("abc123"),
         )
+    }
+
+    @Test
+    fun `parses the canonical web invite URL`() {
+        val invite = JamInviteLink.parseInvite("https://aveu.syrrnight.workers.dev/invite/a1b2c3")
+        assertEquals("A1B2C3", invite?.code)
+        assertNull(invite?.serverUrl)
     }
 
     @Test
@@ -65,11 +74,11 @@ class JamInviteLinkTest {
             JamInviteLink.url("abc123", "https://my-party.onrender.com/"),
         )
         assertEquals(
-            "aveu://party/ABC123",
+            "https://aveu.syrrnight.workers.dev/invite/ABC123",
             JamInviteLink.url("abc123", ""),
         )
         assertEquals(
-            "aveu://party/ABC123",
+            "https://aveu.syrrnight.workers.dev/invite/ABC123",
             JamInviteLink.url("abc123", null),
         )
     }
@@ -135,7 +144,7 @@ class JamInviteLinkTest {
         } else {
             JamInviteLink.url(code, activePartyHost)
         }
-        assertEquals("aveu://party/JAM001", link)
+        assertEquals("https://aveu.syrrnight.workers.dev/invite/JAM001", link)
     }
 
     @Test

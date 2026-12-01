@@ -293,10 +293,13 @@ fun <T> TvRow(
     spacing: Dp = TvDimensions.CardSpacing,
     top: Dp = 11.dp,
     bottom: Dp = 14.dp,
+    onNearEnd: (() -> Unit)? = null,
     contentType: (T) -> Any? = { null },
     itemContent: @Composable (index: Int, item: T) -> Unit,
 ) {
     val state = rememberLazyListState()
+    val nearEnd by remember(state, items.size) { androidx.compose.runtime.derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= items.lastIndex - 2 } }
+    LaunchedEffect(nearEnd, items.size) { if (nearEnd && items.isNotEmpty()) onNearEnd?.invoke() }
     var first by remember { mutableIntStateOf(state.firstVisibleItemIndex) }
     var focused by remember { mutableIntStateOf(-1) }
     // Entering the row from above or below lands on its first card in view —
@@ -540,6 +543,7 @@ fun <T> TvShelf(
     subtitle: String? = null,
     spacing: Dp = TvDimensions.CardSpacing,
     contentType: (T) -> Any? = { null },
+    onNearEnd: (() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     itemContent: @Composable (T) -> Unit,
 ) {
@@ -550,6 +554,7 @@ fun <T> TvShelf(
             key = key,
             spacing = spacing,
             contentType = contentType,
+            onNearEnd = onNearEnd,
         ) { _, item ->
             itemContent(item)
         }
@@ -599,9 +604,8 @@ fun TvTabPill(
                 contentDescription = null,
                 size = 9.dp,
                 tint = tint,
-                active = focused,
+                active = false,
                 interactionSource = interactionSource,
-                bounceOnPress = navigationItem,
                 monochrome = navigationItem,
             )
         }
@@ -642,9 +646,8 @@ fun TvTabIcon(
                 selected -> TvGlass.TextPrimary
                 else -> TvGlass.TextPrimary.copy(alpha = 0.66f)
             },
-            active = focused,
+            active = false,
             interactionSource = interactionSource,
-            bounceOnPress = true,
             monochrome = true,
         )
     }

@@ -269,6 +269,76 @@ object LocalMediaRepository {
         extraLocalMusic?.invoke(context, songs) ?: songs
     }
 
+    /** Local video files visible to this app, restricted to the chosen folder when one is set. */
+    suspend fun getLocalVideos(context: Context): List<Song> = withContext(Dispatchers.IO) {
+        if (!hasVideoPermission(context)) return@withContext emptyList()
+
+        val videos = mutableListOf<Song>()
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.TITLE,
+                    MediaStore.Video.Media.ARTIST,
+                    MediaStore.Video.Media.ALBUM,
+                    MediaStore.Video.Media.DURATION,
+                    MediaStore.Video.Media.DATA,
+                    MediaStore.Video.Media.DATE_ADDED,
+                    MediaStore.Video.Media.DATE_MODIFIED,
+                ),
+                null,
+                null,
+                "${MediaStore.Video.Media.DATE_ADDED} DESC",
+            )?.use { cursor ->
+                val id = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val displayName = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val title = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+                val artist = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.ARTIST)
+                val album = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.ALBUM)
+                val duration = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val data = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
+                val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+                val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+                val treeUri = AppSettings.localMusicFolderUri.value
+                val chosen = if (treeUri.isBlank()) null else selectedFolder(treeUri)
+
+                while (cursor.moveToNext()) {
+                    val path = cursor.getString(data)
+                    if (treeUri.isNotBlank() && !isInFolder(path, chosen)) continue
+                    val rowId = cursor.getLong(id)
+                    val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, rowId).toString()
+                    val display = cursor.getString(displayName).orEmpty()
+                    val durationMs = cursor.getLong(duration)
+                    videos += Song(
+                        videoId = uri,
+                        title = cursor.getString(title).cleanTag()?.removeAudioExtension()
+                            ?: display.substringBeforeLast('.').ifBlank { "Video $rowId" },
+                        artist = cursor.getString(artist).cleanTag() ?: "",
+                        thumbnailUrl = null,
+                        durationText = durationMs.takeIf { it > 0 }?.let(::formatDuration),
+                        albumName = cursor.getString(album).cleanTag(),
+                        isVideo = true,
+                        isVideoOrigin = true,
+                        localUri = uri,
+                        localPath = path,
+                        localDateAddedSeconds = cursor.getLong(dateAdded),
+                        localDateModifiedSeconds = cursor.getLong(dateModified),
+                    )
+                }
+            }
+        }.onFailure { Log.w(TAG, "Failed scanning device local videos: ${it.message}") }
+        videos
+    }
+
+    fun hasVideoPermission(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            hasStoragePermission(context)
+        }
+
     private val AUDIO_PROJECTION = arrayOf(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.DISPLAY_NAME,

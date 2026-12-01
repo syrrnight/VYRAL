@@ -261,6 +261,13 @@ object AppSettings {
     /** Keep likes, follows, and saved-release changes on this device until sync is allowed. */
     val localOnlyMode = MutableStateFlow(false)
 
+    /** Also blocks network access; library changes remain queued until it is disabled. */
+    val offlineOnlyMode = MutableStateFlow(false)
+
+    /** Whether library edits must be kept on this device instead of sent to YouTube Music. */
+    val libraryWritesDeferred: Boolean
+        get() = localOnlyMode.value || offlineOnlyMode.value
+
     /**
      * Keep every liked song downloaded: the account's Liked Music is fetched
      * whole once, then each new like follows it. Off by default for the same
@@ -446,8 +453,9 @@ object AppSettings {
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
-    val navigationBarScale = MutableStateFlow(1f)
+    val navigationBarScale = MutableStateFlow(1.2f)
     val miniPlayerScale = MutableStateFlow(1f)
+    val showListScrollbar = MutableStateFlow(false)
 
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
@@ -1046,6 +1054,8 @@ object AppSettings {
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, true)
         localOnlyMode.value = prefs.getBoolean(KEY_LOCAL_ONLY_MODE, false)
+        offlineOnlyMode.value = prefs.getBoolean(KEY_OFFLINE_ONLY_MODE, false)
+        app.aveu.night.data.Http.setOfflineOnly(offlineOnlyMode.value)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
@@ -1096,8 +1106,9 @@ object AppSettings {
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
-        navigationBarScale.value = prefs.getFloat(KEY_NAVIGATION_BAR_SCALE, 1f).coerceIn(1f, 1.4f)
+        navigationBarScale.value = prefs.getFloat(KEY_NAVIGATION_BAR_SCALE, 1.2f).coerceIn(1f, 1.4f)
         miniPlayerScale.value = prefs.getFloat(KEY_MINI_PLAYER_SCALE, 1f).coerceIn(1f, 1.4f)
+        showListScrollbar.value = prefs.getBoolean(KEY_LIST_SCROLLBAR, false)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
@@ -1231,7 +1242,13 @@ object AppSettings {
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
         discordActivityType.value = prefs.getString(KEY_DISCORD_ACTIVITY_TYPE, "listening").orEmpty()
         discordActivityName.value = prefs.getString(KEY_DISCORD_ACTIVITY_NAME, "").orEmpty()
-        discordButton1Text.value = prefs.getString(KEY_DISCORD_BUTTON_1_TEXT, "").orEmpty()
+        val discordButton = prefs.getString(KEY_DISCORD_BUTTON_1_TEXT, "").orEmpty()
+        discordButton1Text.value = if (discordButton == "Listen on YouTube Music") {
+            prefs.edit().putString(KEY_DISCORD_BUTTON_1_TEXT, "Listen on aveu").apply()
+            "Listen on aveu"
+        } else {
+            discordButton
+        }
         discordButton1Visible.value = prefs.getBoolean(KEY_DISCORD_BUTTON_1_VISIBLE, true)
         discordButton2Text.value = prefs.getString(KEY_DISCORD_BUTTON_2_TEXT, "").orEmpty()
         discordButton2Visible.value = prefs.getBoolean(KEY_DISCORD_BUTTON_2_VISIBLE, true)
@@ -1566,6 +1583,11 @@ object AppSettings {
         val scale = value.coerceIn(1f, 1.4f)
         miniPlayerScale.value = scale
         prefs.edit().putFloat(KEY_MINI_PLAYER_SCALE, scale).apply()
+    }
+
+    fun setShowListScrollbar(value: Boolean) {
+        showListScrollbar.value = value
+        prefs.edit().putBoolean(KEY_LIST_SCROLLBAR, value).apply()
     }
 
     fun setReduceAnimation(value: Boolean) {
@@ -2030,6 +2052,12 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LOCAL_ONLY_MODE, value).apply()
     }
 
+    fun setOfflineOnlyMode(value: Boolean) {
+        offlineOnlyMode.value = value
+        app.aveu.night.data.Http.setOfflineOnly(value)
+        prefs.edit().putBoolean(KEY_OFFLINE_ONLY_MODE, value).apply()
+    }
+
     fun setDownloadLikedSongs(value: Boolean) {
         downloadLikedSongs.value = value
         prefs.edit().putBoolean(KEY_DOWNLOAD_LIKED_SONGS, value).apply()
@@ -2461,6 +2489,7 @@ object AppSettings {
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_LOCAL_ONLY_MODE = "local_only_mode"
+    private const val KEY_OFFLINE_ONLY_MODE = "offline_only_mode"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
@@ -2493,6 +2522,7 @@ object AppSettings {
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_NAVIGATION_BAR_SCALE = "navigation_bar_scale"
     private const val KEY_MINI_PLAYER_SCALE = "mini_player_scale"
+    private const val KEY_LIST_SCROLLBAR = "show_list_scrollbar"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_REPEAT_MODE = "repeat_mode"

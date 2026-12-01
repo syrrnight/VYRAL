@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="list_scrollbar">Pasek przewijania</string>
+    <string name="list_scrollbar_subtitle">Przeciągnij przy krawędzi, aby szybko przewijać playlisty, albumy i pobrane utwory.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">Teraz gra</string>
     <string name="download_channel_name">Pobrane</string>
@@ -111,6 +113,7 @@
     <string name="update_available">Dostępna aktualizacja: v%1$s</string>
     <string name="software_update">Aktualizacja oprogramowania</string>
     <string name="update_available_body">aveu %1$s jest dostępny do pobrania.</string>
+    <string name="update_signing_key_mismatch">Ta aktualizacja jest podpisana innym kluczem wydawcy i nie może zastąpić tej instalacji.</string>
     <string name="update_downloading_body">Pobieranie aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s jest gotowy do zainstalowania.</string>
     <string name="update_failed_body">Nie udało się pobrać aveu %1$s.</string>

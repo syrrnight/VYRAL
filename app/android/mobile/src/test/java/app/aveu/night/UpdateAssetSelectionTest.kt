@@ -85,4 +85,41 @@ class UpdateAssetSelectionTest {
         assertEquals(false, AppUpdateChecker.isExpectedPackage("app.aveu.night", "com.dev.aveu"))
         assertEquals(false, AppUpdateChecker.isExpectedPackage(null, "app.aveu.night"))
     }
+
+    @Test
+    fun `publisher key must match or be in the authorized signing history`() {
+        assertEquals(
+            true,
+            AppUpdateChecker.signerSetsAllowUpdate(
+                installedCurrent = setOf("old"),
+                installedHistory = setOf("old"),
+                installedHasMultipleSigners = false,
+                candidateCurrent = setOf("old"),
+                candidateHistory = setOf("old"),
+                candidateHasMultipleSigners = false,
+            ),
+        )
+        assertEquals(
+            true,
+            AppUpdateChecker.signerSetsAllowUpdate(
+                installedCurrent = setOf("old"),
+                installedHistory = setOf("old"),
+                installedHasMultipleSigners = false,
+                candidateCurrent = setOf("new"),
+                candidateHistory = setOf("old", "new"),
+                candidateHasMultipleSigners = false,
+            ),
+        )
+        assertEquals(
+            false,
+            AppUpdateChecker.signerSetsAllowUpdate(
+                installedCurrent = setOf("debug"),
+                installedHistory = setOf("debug"),
+                installedHasMultipleSigners = false,
+                candidateCurrent = setOf("release"),
+                candidateHistory = setOf("release"),
+                candidateHasMultipleSigners = false,
+            ),
+        )
+    }
 }

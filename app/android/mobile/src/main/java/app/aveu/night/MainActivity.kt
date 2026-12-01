@@ -921,6 +921,8 @@ private fun AveuApp(
     val homeRecentlyPlayedLoading by viewModel.homeRecentlyPlayedLoading.collectAsStateWithLifecycle()
     val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
     val topPicksLoading by viewModel.topPicksLoading.collectAsStateWithLifecycle()
+    val topPicksLoadingMore by viewModel.topPicksLoadingMore.collectAsStateWithLifecycle()
+    val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
 
     // The top bar's icon is the quiet, always-there nudge; this is the
     // once-per-launch popup version of the same news. `updateDialogShown`
@@ -964,6 +966,7 @@ private fun AveuApp(
     )
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val localOnlyMode by AppSettings.localOnlyMode.collectAsStateWithLifecycle()
+    val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsStateWithLifecycle()
     var loadingArtistCatalogIds by remember { mutableStateOf(emptySet<String>()) }
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2131,6 +2134,13 @@ private fun AveuApp(
                     viewModel.searchFor(request.query)
                 }
             }
+            LinkRequest.Replay -> {
+                dismissPlayer()
+                navigator.clear()
+                selectedTab = TAB_LIBRARY
+                replayLandingPage = ReplayStoryPage.INTRO
+                navigator.push(AppRoute.Replay)
+            }
             // "Play music", nothing named. The playback service restores its
             // bounded queue before the controller connects, so this resumes
             // both a live session and one recovered after process death.
@@ -2198,6 +2208,7 @@ private fun AveuApp(
                 artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
                 isVideo = item.isVideo,
+                localUri = item.localUri,
             )
         }
     }
@@ -2315,6 +2326,24 @@ private fun AveuApp(
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
         Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val offlineMediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        viewModel.loadHome()
+        if (selectedTab == TAB_EXPLORE) viewModel.loadExplore()
+    }
+    LaunchedEffect(offlineOnlyMode) {
+        if (!offlineOnlyMode) return@LaunchedEffect
+        val wanted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        val missing = wanted.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) offlineMediaPermissionLauncher.launch(missing.toTypedArray())
     }
     // The Search tab's Library source reads the Local Music folder, so it asks
     // for the same permission opening that folder does.
@@ -3655,6 +3684,8 @@ private fun AveuApp(
                                 recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
                                 topPicks = topPicks,
                                 topPicksLoading = topPicksLoading,
+                                topPicksLoadingMore = topPicksLoadingMore,
+                                onLoadMoreTopPicks = viewModel::loadMoreTopPicks,
                                 listenerName = account?.name,
                                 // Neither shelf is drawn without its callback.
                                 onTopPickClick = openTopPick.takeUnless { hideTopPicks },
@@ -3950,8 +3981,9 @@ private fun AveuApp(
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.MIXES) },
                                 pullState = mixesPull,
                                 contentPadding = listPadding,
-                                recentStations = (historyState as? UiState.Success)?.data.orEmpty().take(12),
+                                recentStations = radioStations,
                                 onStartRadio = startRadio,
+                                onRandomizeRadio = viewModel::randomizeRadio,
                             )
                             else -> LibraryScreen(
                                 signedIn = signedIn,
@@ -4412,7 +4444,7 @@ private fun AveuApp(
                                             type = "text/plain"
                                             putExtra(
                                                 Intent.EXTRA_TEXT,
-                                                "https://music.youtube.com/channel/${detail.browseId}",
+                                                MusicLink.shareUrl("artist", detail.browseId),
                                             )
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, detail.title))
@@ -4649,7 +4681,7 @@ private fun AveuApp(
             val share: () -> Unit = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                    putExtra(Intent.EXTRA_TEXT, MusicLink.shareUrl("track", song.videoId))
                 }
                 context.startActivity(Intent.createChooser(sendIntent, song.title))
                 songActions = null
@@ -5620,11 +5652,9 @@ private fun AveuApp(
                     ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
                     ?.let { id ->
                         {
-                            val url = if (target.type == BrowseType.PLAYLIST) {
-                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-                            } else {
-                                "https://music.youtube.com/browse/$id"
-                            }
+                            val kind = if (target.type == BrowseType.PLAYLIST) "playlist" else "album"
+                            val shareId = if (kind == "playlist") id.removePrefix("VL") else id
+                            val url = MusicLink.shareUrl(kind, shareId)
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, url)

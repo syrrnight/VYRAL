@@ -57,6 +57,28 @@ object TopPicks {
     /** Below this, a filtered station would be over before it got going; keep it unfiltered. */
     private const val MIN_FILTERED_QUEUE = 12
 
+    data class More(val picks: List<TopPick>, val seeds: Set<String>)
+
+    suspend fun more(home: List<HomeShelf>, shown: List<TopPick>, usedSeeds: Set<String>, local: List<Song> = emptyList()): More = coroutineScope {
+        val seen = shown.mapNotNull { it.watch?.videoId }.toSet()
+        var seeds = (shown.mapNotNull { it.watch?.videoId } + local.map(Song::videoId) + home.flatMap(HomeShelf::items).mapNotNull(ShelfItem::videoId))
+            .distinct().filterNot { it in usedSeeds }.shuffled().take(3)
+        var catalogue = emptyList<ShelfItem>()
+        if (seeds.isEmpty()) {
+            catalogue = YtMusicRepository.exploreContent().getOrNull().orEmpty().flatMap(HomeShelf::items).filter { it.videoId != null }
+            seeds = catalogue.mapNotNull(ShelfItem::videoId).distinct().filterNot { it in usedSeeds }.shuffled().take(3)
+        }
+        val recommended = seeds.map { seed -> async { YtMusicRepository.radio(seed).getOrNull().orEmpty() } }.awaitAll().flatten()
+        val fallback = catalogue.map { Song(videoId = it.videoId!!, title = it.title, artist = it.subtitle, thumbnailUrl = it.thumbnailUrl) }
+        More(recommendations(recommended + fallback, seen), seeds.toSet())
+    }
+
+    internal fun recommendations(tracks: List<Song>, seen: Set<String>): List<TopPick> = tracks.distinctBy(Song::videoId)
+        .filterNot { it.videoId in seen || it.videoId.isBlank() }.shuffled().take(24).map { song ->
+            TopPick(kind = TopPickKind.RECOMMENDATION, title = song.title, subtitle = song.artist,
+                images = listOfNotNull(song.thumbnailUrl), watch = WatchTarget("RDAMVM${song.videoId}", song.videoId))
+        }
+
     /**
      * What this app knows about the listener's taste without asking YouTube:
      * its own Replay chart. Second to the account's history when signed in,

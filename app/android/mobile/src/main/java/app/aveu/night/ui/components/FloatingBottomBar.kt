@@ -346,7 +346,6 @@ fun FloatingBottomBar(
                 BottomBarItem(
                     tab = tab,
                     selected = index == selectedIndex,
-                    glassSpec = glassSpec,
                     selectedTint = adaptiveTint,
                     unselectedTint = adaptiveTint?.copy(alpha = 0.65f),
                     onClick = { onTabSelected(index) },
@@ -362,7 +361,6 @@ fun FloatingBottomBar(
 private fun BottomBarItem(
     tab: BottomTab,
     selected: Boolean,
-    glassSpec: AnimationSpec<Float>,
     onClick: () -> Unit,
     onActiveTabTap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -370,13 +368,6 @@ private fun BottomBarItem(
     selectedTint: Color? = null,
     unselectedTint: Color? = null,
 ) {
-    // The same spring the indicator rides, so the glyph arriving and the glass
-    // arriving are one movement rather than two that nearly agree.
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
-        animationSpec = glassSpec,
-        label = "tabScale",
-    )
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val tint by animateColorAsState(
@@ -412,13 +403,7 @@ private fun BottomBarItem(
             size = TAB_ICON_SIZE,
             tint = tint,
             interactionSource = interaction,
-            bounceOnPress = true,
             monochrome = true,
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
         )
         Spacer(Modifier.height(TAB_ICON_LABEL_GAP))
         Text(

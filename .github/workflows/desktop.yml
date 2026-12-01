@@ -38,7 +38,6 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       BUILD_CODE: ${{ inputs.build_code }}
-      NIGHTLY: ${{ inputs.nightly }}
       RUSTUP_TOOLCHAIN: '1.100.0'
     steps:
       - uses: actions/checkout@v4
@@ -95,17 +94,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory release-assets | Out-Null
-          if ($env:NIGHTLY -eq 'true') {
-            cargo build --locked --release --manifest-path app/desktop/Cargo.toml
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            $wixParameters = @{}
-            if ($env:WIX -and (Test-Path (Join-Path $env:WIX 'bin/candle.exe'))) {
-              $wixParameters.WixDirectory = Join-Path $env:WIX 'bin'
-            }
-            & ./app/desktop/windows/build-msi.ps1 @wixParameters
-            Copy-Item "app/desktop/target/aveu-setup-$env:VERSION.msi" release-assets/
+          $wixParameters = @{}
+          if ($env:WIX -and (Test-Path (Join-Path $env:WIX 'bin/candle.exe'))) {
+            $wixParameters.WixDirectory = Join-Path $env:WIX 'bin'
           }
+          & ./app/desktop/windows/build-msi.ps1 @wixParameters
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "app/desktop/target/aveu-setup-$env:VERSION.msi" release-assets/
           $exe = Get-Item app/desktop/target/release/aveu.exe
           $expected = ($env:VERSION -split '-', 2)[0] + '.' + $env:BUILD_CODE
           if ($exe.VersionInfo.FileVersionRaw.ToString() -ne $expected -or $exe.VersionInfo.ProductVersionRaw.ToString() -ne $expected) {
@@ -118,9 +113,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir release-assets
-          kinds=(portable)
-          if [[ "$NIGHTLY" != true ]]; then kinds+=(''); fi
-          for kind in "${kinds[@]}"; do
+          for kind in '' portable; do
             archive=$(sh app/desktop/linux/package.sh "$kind")
             cp "$archive" release-assets/
           done
@@ -135,8 +128,7 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf "$stage"' EXIT
           mkdir release-assets
-          kinds=(portable)
-          if [[ "$NIGHTLY" != true ]]; then kinds+=(installed); fi
+          kinds=(portable installed)
           for kind in "${kinds[@]}"; do
             mkdir "$stage/$kind"
             sh app/desktop/macos/bundle.sh "$binary" "$VERSION" "$stage/$kind" "$kind"
@@ -145,10 +137,8 @@ jobs:
             [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist") == "${VERSION%%-*}" ]]
             [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist") == "$BUILD_CODE" ]]
           done
-          if [[ "$NIGHTLY" != true ]]; then
-            ln -s /Applications "$stage/installed/Applications"
-            hdiutil create -volname aveu -srcfolder "$stage/installed" -format UDZO "release-assets/aveu-setup-$VERSION-macos-aarch64.dmg"
-          fi
+          ln -s /Applications "$stage/installed/Applications"
+          hdiutil create -volname aveu -srcfolder "$stage/installed" -format UDZO "release-assets/aveu-setup-$VERSION-macos-aarch64.dmg"
           ditto -c -k --keepParent "$stage/portable/aveu.app" "release-assets/aveu-portable-$VERSION-macos-aarch64.zip"
 
       - uses: actions/upload-artifact@v4

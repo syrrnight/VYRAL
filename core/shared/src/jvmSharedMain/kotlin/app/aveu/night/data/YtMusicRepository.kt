@@ -96,6 +96,22 @@ object YtMusicRepository {
         shelvesOf(browseId)
     }
 
+    suspend fun exploreContent(): Result<List<HomeShelf>> = call("explore:catalogue") {
+        coroutineScope {
+            val results = listOf("FEmusic_explore", "FEmusic_new_releases", "FEmusic_charts").map { id ->
+                async { homeSupplement(id).getOrNull().orEmpty() }
+            }.awaitAll()
+            val shelves = results.flatten().filter { it.items.isNotEmpty() }.distinctBy { it.title.lowercase(Locale.ROOT) }
+            check(shelves.isNotEmpty()) { "Explore couldn't load. Try again." }
+            val albums = shelves.flatMap(HomeShelf::items).mapNotNull(ShelfItem::browseId)
+                .filter { it.startsWith("MPRE") }.distinct().take(3)
+            val songs = albums.map { id -> async { browseSongs(id).getOrNull()?.songs.orEmpty() } }.awaitAll()
+                .flatten().distinctBy(Song::videoId).take(72)
+            val tracks = songs.map { song -> ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null) }
+            if (tracks.isEmpty()) shelves else listOf(HomeShelf("Fresh tracks", tracks, layout = app.aveu.night.data.model.ShelfLayout.LIST)) + shelves
+        }
+    }
+
     val HOME_SUPPLEMENT_BROWSE_IDS = listOf(
         "FEmusic_new_releases",
         "FEmusic_explore",

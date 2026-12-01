@@ -948,12 +948,6 @@ private fun SharedTransitionScope.ExpandedTabs(
                         }
                 ) {
                     tabs.forEach { tab ->
-                        val isSelected = tab.key == selectedTabKey
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 1f,
-                            animationSpec = selectionSpec,
-                            label = "glassTabScale"
-                        )
                         Tab(
                             icon = {
                                 Box(
@@ -968,10 +962,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                                             sharedTransitionScope = this@ExpandedTabs,
                                             animatedVisibilityScope = animatedVisibilityScope
                                         )
-                                    }).graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+                                    })
                                 ) {
                                     tab.icon()
                                 }

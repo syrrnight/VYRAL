@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use reqwest::Url;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
+use sha2::Sha256;
 
 use crate::innertube::Stream;
 use crate::jsc::Solver;
@@ -52,6 +53,17 @@ impl Session {
 
     pub fn channel(&self) -> Option<&str> {
         self.page_id.as_deref()
+    }
+
+    pub fn library_account_id(&self) -> String {
+        let cookie_value = |wanted: &str| self.cookie.split(';').find_map(|part| {
+            let (name, value) = part.trim().split_once('=')?;
+            (name == wanted && !value.is_empty()).then_some(value)
+        });
+        let stable = cookie_value("__Secure-1PSID").or_else(|| cookie_value("SID"));
+        let mut digest = Sha256::new();
+        digest.update(stable.unwrap_or(&self.cookie).as_bytes());
+        format!("google:{:x}", digest.finalize())
     }
 
     pub fn on_channel(&self, page_id: Option<String>) -> Self {
@@ -336,6 +348,15 @@ mod tests {
         assert!(!Session::new("SID=a; SAPISID=k".into(), 0, None).same_login(&s));
         let loaded: Session = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
         assert!(!loaded.same_login(&s));
+    }
+
+    #[test]
+    fn library_scope_survives_rotating_session_cookies() {
+        let old = Session::new("SID=old; __Secure-1PSID=account; __Secure-1PSIDTS=old".into(), 0, None);
+        let rotated = Session::new("SID=new; __Secure-1PSID=account; __Secure-1PSIDTS=new".into(), 0, None);
+        let other = Session::new("SID=other; __Secure-1PSID=another-account".into(), 0, None);
+        assert_eq!(old.library_account_id(), rotated.library_account_id());
+        assert_ne!(old.library_account_id(), other.library_account_id());
     }
 
     #[test]

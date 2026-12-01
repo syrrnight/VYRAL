@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::backend::Req;
-use crate::model::{Target, Track};
+use crate::model::{LibraryMutation, LocalRating, Target, Track};
 
 use super::lists::LIKED_MUSIC;
 use super::queue::QueueFill;
@@ -17,9 +17,24 @@ impl App {
         } else {
             a
         };
+        if matches!(
+            &a,
+            Action::Play(..)
+                | Action::Radio(_)
+                | Action::Open(Target::Song(_))
+                | Action::PlayCollection(..)
+                | Action::QueueJump(_)
+        ) {
+            self.home_station_pending = None;
+        }
         self.remember_search_click(&a);
         match a {
-            Action::Play(tracks, i) if tracks.get(i).is_some_and(|t| self.current_id() == Some(t.id.as_str())) && self.resume_at.is_none() => {
+            Action::Play(tracks, i)
+                if tracks
+                    .get(i)
+                    .is_some_and(|t| self.current_id() == Some(t.id.as_str()))
+                    && self.resume_at.is_none() =>
+            {
                 self.toggle()
             }
             Action::Play(tracks, i) => {
@@ -30,20 +45,60 @@ impl App {
                     Page::Artist(id) => Some(Target::Artist(id.clone())),
                     _ => None,
                 };
-                let fill = self.page_list().filter(|id| self.receiving(id)).and_then(|id| {
-                    let o = self.opened(id).filter(|o| o.c.tracks.len() == tracks.len())?;
-                    Some(QueueFill { id: id.to_owned(), load: o.load, shuffled: o.c.tracks.iter().zip(&tracks).any(|(a, b)| a.id != b.id), ran_out: false })
-                });
+                let fill = self
+                    .page_list()
+                    .filter(|id| self.receiving(id))
+                    .and_then(|id| {
+                        let o = self
+                            .opened(id)
+                            .filter(|o| o.c.tracks.len() == tracks.len())?;
+                        Some(QueueFill {
+                            id: id.to_owned(),
+                            load: o.load,
+                            shuffled: o.c.tracks.iter().zip(&tracks).any(|(a, b)| a.id != b.id),
+                            ran_out: false,
+                        })
+                    });
                 self.play_list_filling(tracks, i, fill);
             }
             Action::TogglePlay => self.toggle(),
+            Action::HomeStation(destination) => {
+                self.play_pending = None;
+                self.radio_pending = None;
+                self.home_station_pending = Some((destination.clone(), self.generation));
+                let mut history = self.history.clone().unwrap_or_default();
+                history.extend(
+                    self.replay_stats
+                        .summary(super::replay::ReplayPeriod::AllTime)
+                        .songs
+                        .into_iter()
+                        .map(|s| s.track),
+                );
+                self.toast("Starting station…");
+                self.backend.request(Req::HomeStation {
+                    destination,
+                    history,
+                    generation: self.generation,
+                });
+            }
             Action::TransferPick(t) => transfer::use_pick(self, t),
-            Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => self.play_opened(id, shuffle),
+            Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle)
+                if self.opened(&id).is_some() =>
+            {
+                self.play_opened(id, shuffle)
+            }
             Action::PlayCollection(target, shuffle) => {
                 self.toast("Starting playback…");
                 self.play_pending = Some((target.clone(), shuffle));
                 match target {
-                    Target::Playlist(id) => self.load_list(&id, false, false),
+                    Target::Playlist(id) => {
+                        if self.load_local_playlist(&id) {
+                            self.play_pending = None;
+                            self.play_opened(id, shuffle);
+                        } else {
+                            self.load_list(&id, false, false);
+                        }
+                    }
                     target => self.backend.request(Req::PlayCollection { target }),
                 }
             }
@@ -54,7 +109,10 @@ impl App {
                 } else {
                     self.radio_pending = Some(t.id.clone());
                     self.play_list(vec![t.clone()], 0);
-                    self.backend.request(Req::Radio { song_of: self.song_of(&t), seed: t.id });
+                    self.backend.request(Req::Radio {
+                        song_of: self.song_of(&t),
+                        seed: t.id,
+                    });
                 }
             }
             Action::Open(Target::Album(id)) => self.go(Page::Album(id)),
@@ -96,42 +154,149 @@ impl App {
                 self.lyric_view.resume();
             }
             Action::Like(t, like) => {
-                if !self.logged_in {
+                if !self.library_writes_deferred() && !self.logged_in {
                     self.toast("Sign in to like songs");
+                    return;
+                }
+                if self.liked.contains(&t.id) == like {
                     return;
                 }
                 self.set_liked(std::slice::from_ref(&t), like);
-                self.backend.request(Req::Like { video_id: t.id, like });
+                if self.library_writes_deferred() {
+                    self.queue_library_change(LibraryMutation::Rate {
+                        track: t,
+                        rating: if like {
+                            LocalRating::Like
+                        } else {
+                            LocalRating::Clear
+                        },
+                    });
+                } else {
+                    self.backend.request(Req::Like {
+                        video_id: t.id,
+                        like,
+                    });
+                }
             }
             Action::LikeMany(tracks, like) => {
-                if !self.logged_in {
+                if !self.library_writes_deferred() && !self.logged_in {
                     self.toast("Sign in to like songs");
                     return;
                 }
-                let tracks: Vec<Track> = tracks.into_iter().filter(|t| self.liked.contains(&t.id) != like).collect();
-                if tracks.is_empty() { return; }
+                let tracks: Vec<Track> = tracks
+                    .into_iter()
+                    .filter(|t| self.liked.contains(&t.id) != like)
+                    .collect();
+                if tracks.is_empty() {
+                    return;
+                }
+                if self.library_writes_deferred() {
+                    self.set_liked(&tracks, like);
+                    self.queue_library_changes(tracks.into_iter().map(|track| {
+                        LibraryMutation::Rate {
+                            track,
+                            rating: if like {
+                                LocalRating::Like
+                            } else {
+                                LocalRating::Clear
+                            },
+                        }
+                    }));
+                    return;
+                }
                 if like {
                     self.set_liked(&tracks, true);
                 } else {
-                    self.unliking.extend(tracks.iter().map(|t| (t.id.clone(), t.clone())));
+                    self.unliking
+                        .extend(tracks.iter().map(|t| (t.id.clone(), t.clone())));
                 }
                 if tracks.len() > 10 {
-                    self.toast(format!("{} {} songs…", if like { "Liking" } else { "Removing likes from" }, tracks.len()));
+                    self.toast(format!(
+                        "{} {} songs…",
+                        if like {
+                            "Liking"
+                        } else {
+                            "Removing likes from"
+                        },
+                        tracks.len()
+                    ));
                 }
-                self.backend.request(Req::LikeMany { video_ids: tracks.into_iter().map(|t| t.id).collect(), like });
+                self.backend.request(Req::LikeMany {
+                    video_ids: tracks.into_iter().map(|t| t.id).collect(),
+                    like,
+                });
             }
             Action::Dislike(t) => {
-                if !self.logged_in { self.toast("Sign in to rate songs"); return; }
+                if !self.library_writes_deferred() && !self.logged_in {
+                    self.toast("Sign in to rate songs");
+                    return;
+                }
                 self.set_liked(std::slice::from_ref(&t), false);
-                self.backend.request(Req::Dislike(t.id));
+                if self.library_writes_deferred() {
+                    self.queue_library_change(LibraryMutation::Rate {
+                        track: t,
+                        rating: LocalRating::Dislike,
+                    });
+                } else {
+                    self.backend.request(Req::Dislike(t.id));
+                }
+            }
+            Action::FollowArtist {
+                browse_id,
+                channel_id,
+                card,
+                followed,
+            } => {
+                if !self.library_writes_deferred() && !self.logged_in {
+                    self.toast("Sign in to follow artists");
+                    return;
+                }
+                if self.library_writes_deferred() {
+                    self.queue_library_change(LibraryMutation::FollowArtist {
+                        browse_id,
+                        channel_id,
+                        card,
+                        followed,
+                    });
+                } else {
+                    if let Some(artist) = &mut self.artist {
+                        if artist.id == browse_id {
+                            artist.subscription = Some(crate::backend::Subscription {
+                                channel_id: channel_id.clone(),
+                                subscribed: followed,
+                            });
+                        }
+                    }
+                    self.backend.request(Req::SetSubscription {
+                        channel_id,
+                        followed,
+                    });
+                }
             }
             Action::Share(target) => {
+                if let Target::Playlist(id) = &target {
+                    if let Some(playlist) = self.local_playlist(id) {
+                        if let Some(remote) = &playlist.remote_id {
+                            self.share_pending = Some(share_url(&Target::Playlist(remote.clone())));
+                            self.toast("Link copied");
+                        } else {
+                            self.toast(
+                                "Connect to YouTube Music to sync this playlist before sharing",
+                            );
+                        }
+                        return;
+                    }
+                }
                 self.share_pending = Some(share_url(&target));
                 self.toast("Link copied");
             }
             Action::Download(track) => {
                 self.toast(format!("Downloading \u{201c}{}\u{201d}", track.title));
-                let for_video = if self.playing_as().is_some_and(|s| s.id == track.id) { self.current_id().map(str::to_owned) } else { None };
+                let for_video = if self.playing_as().is_some_and(|s| s.id == track.id) {
+                    self.current_id().map(str::to_owned)
+                } else {
+                    None
+                };
                 self.backend.request(Req::Download { track, for_video });
             }
             Action::DownloadAll(name, targets) => {
@@ -139,11 +304,18 @@ impl App {
                 self.backend.request(Req::DownloadAll { name, targets });
             }
             Action::AddToPlaylist(tracks) => {
-                if self.logged_in { self.dialog = Some(Dialog::PickPlaylist(tracks)); }
-                else { self.toast("Sign in to edit playlists"); }
+                self.dialog = Some(Dialog::PickPlaylist(tracks));
             }
             Action::RemoveFromPlaylist(mut rows) => {
-                let Some(c) = self.current_collection().filter(|c| c.owned && !c.is_album) else { return };
+                if let Some(id) = self.page_list().map(str::to_owned) {
+                    if self.remove_from_local_playlist(&id, &rows) {
+                        self.selection.clear();
+                        return;
+                    }
+                }
+                let Some(c) = self.current_collection().filter(|c| c.owned && !c.is_album) else {
+                    return;
+                };
                 rows.sort_unstable();
                 rows.dedup();
                 rows.retain(|&i| c.set_ids.get(i).is_some_and(Option::is_some));
@@ -151,39 +323,94 @@ impl App {
                     self.toast("YouTube Music didn't say where these songs are in the playlist. Reload it and try again.");
                     return;
                 }
-                let items: Vec<(String, String)> = rows.iter().map(|&i| (c.tracks[i].id.clone(), c.set_ids[i].clone().unwrap_or_default())).collect();
+                let items: Vec<(String, String)> = rows
+                    .iter()
+                    .map(|&i| {
+                        (
+                            c.tracks[i].id.clone(),
+                            c.set_ids[i].clone().unwrap_or_default(),
+                        )
+                    })
+                    .collect();
                 let playlist = c.id.clone();
                 c.remove_rows(&rows);
                 log::debug!("list {playlist}: removing {} entries", items.len());
-                self.lists.edits.remove(&playlist, items.iter().map(|(_, set)| set.clone()));
+                self.lists
+                    .edits
+                    .remove(&playlist, items.iter().map(|(_, set)| set.clone()));
                 self.selection.clear();
-                self.backend.request(Req::RemoveFromPlaylist { playlist_id: playlist, items });
+                self.backend.request(Req::RemoveFromPlaylist {
+                    playlist_id: playlist,
+                    items,
+                });
             }
             Action::NewPlaylist(tracks) => {
-                if self.logged_in { self.dialog = Some(Dialog::NewPlaylist { title: String::new(), tracks }); }
-                else { self.toast("Sign in to create playlists"); }
+                self.dialog = Some(Dialog::NewPlaylist {
+                    title: String::new(),
+                    tracks,
+                });
             }
             Action::EditPlaylist => {
                 if let Some(c) = self.current_collection().filter(|c| !c.is_album) {
                     self.dialog = Some(Dialog::EditPlaylist {
-                        id: c.id.clone(), title: c.title.clone(), description: c.description.clone().unwrap_or_default(), privacy: None,
+                        id: c.id.clone(),
+                        title: c.title.clone(),
+                        description: c.description.clone().unwrap_or_default(),
+                        privacy: None,
                     });
                 }
             }
             Action::Collaborate => {
-                if let Some(id) = self.current_collection().filter(|c| !c.is_album && c.owned).map(|c| c.id.clone()) {
+                if let Some(id) = self
+                    .current_collection()
+                    .filter(|c| !c.is_album && c.owned)
+                    .map(|c| c.id.clone())
+                {
                     self.backend.request(Req::Collaboration(id.clone()));
-                    self.dialog = Some(Dialog::Collaborate { id, info: None, busy: true, confirm_off: false });
+                    self.dialog = Some(Dialog::Collaborate {
+                        id,
+                        info: None,
+                        busy: true,
+                        confirm_off: false,
+                    });
                 }
             }
             Action::DeletePlaylist => {
                 if let Some(c) = self.current_collection().filter(|c| !c.is_album) {
-                    self.dialog = Some(Dialog::ConfirmDelete { id: c.id.clone(), title: c.title.clone() });
+                    self.dialog = Some(Dialog::ConfirmDelete {
+                        id: c.id.clone(),
+                        title: c.title.clone(),
+                    });
                 }
             }
             Action::SaveCollection(id, save) => {
-                if self.logged_in { self.backend.request(Req::SaveCollection { id, save }); }
-                else { self.toast("Sign in to save to library"); }
+                if self.library_writes_deferred() {
+                    if let Some(collection) = self.current_collection() {
+                        let browse_id = collection.id.clone();
+                        let card = crate::model::Card {
+                            title: collection.title.clone(),
+                            subtitle: collection.subtitle.clone(),
+                            thumbs: collection.thumbs.clone(),
+                            target: if collection.is_album {
+                                Target::Album(browse_id.clone())
+                            } else {
+                                Target::Playlist(browse_id.clone())
+                            },
+                            round: false,
+                            links: collection.artists.clone(),
+                        };
+                        self.queue_library_change(LibraryMutation::SaveCollection {
+                            browse_id,
+                            remote_id: id,
+                            card,
+                            saved: save,
+                        });
+                    }
+                } else if self.logged_in {
+                    self.backend.request(Req::SaveCollection { id, save });
+                } else {
+                    self.toast("Sign in to save to library");
+                }
             }
             Action::OpenNowPlaying(open) => {
                 if self.current().is_some() {
@@ -196,7 +423,10 @@ impl App {
             Action::Mini(on) => self.mini.request(on),
             Action::RevertQuality => {
                 let listed = self.current_id().map(str::to_owned);
-                let playing = self.playing_track().map(|t| t.id.clone()).or(listed.clone());
+                let playing = self
+                    .playing_track()
+                    .map(|t| t.id.clone())
+                    .or(listed.clone());
                 let Some(id) = playing else { return };
                 let at = self.audio.status.position();
                 self.backend.revert_quality(&id);
@@ -206,13 +436,18 @@ impl App {
                 self.play_current_at(at, false);
             }
             Action::UpgradeQuality => {
-                let Some(track) = self.playing_track().cloned() else { return };
+                let Some(track) = self.playing_track().cloned() else {
+                    return;
+                };
                 self.backend.check_quality_upgrade(self.generation, track);
             }
         }
     }
 
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        if super::player_output::is_open(ctx) || super::replay_share::is_open(ctx) {
+            return;
+        }
         let typing = ctx.egui_wants_keyboard_input();
         let editing = ctx.text_edit_focused();
         let i = ctx.input(|i| {
@@ -247,7 +482,11 @@ impl App {
         if mini {
             self.actions.push(Action::Mini(!self.mini.target()));
         }
-        let (back, fwd, lyr, queue, full, esc) = if self.mini.busy() { (false, false, false, false, false, false) } else { (back, fwd, lyr, queue, full, esc) };
+        let (back, fwd, lyr, queue, full, esc) = if self.mini.busy() {
+            (false, false, false, false, false, false)
+        } else {
+            (back, fwd, lyr, queue, full, esc)
+        };
         if space {
             self.toggle();
         }
@@ -310,12 +549,13 @@ impl App {
 }
 
 fn share_url(target: &Target) -> String {
-    match target {
-        Target::Song(t) => format!("https://music.youtube.com/watch?v={}", t.id),
-        Target::Playlist(id) => format!("https://music.youtube.com/playlist?list={id}"),
-        Target::Album(id) => format!("https://music.youtube.com/browse/{id}"),
-        Target::Artist(id) => format!("https://music.youtube.com/channel/{id}"),
-    }
+    let (kind, id) = match target {
+        Target::Song(t) => ("track", t.id.as_str()),
+        Target::Playlist(id) => ("playlist", id.as_str()),
+        Target::Album(id) => ("album", id.as_str()),
+        Target::Artist(id) => ("artist", id.as_str()),
+    };
+    format!("{}/music/{kind}/{id}", crate::jam::SERVER)
 }
 
 #[cfg(test)]
@@ -323,11 +563,34 @@ mod share_tests {
     use super::*;
 
     #[test]
-    fn shares_youtube_music_urls() {
-        let song = Track { id: "abc123".into(), title: String::new(), artists: vec![], album: None, duration: None, thumbs: vec![], track_nr: None, plays: None, music_video: false, youtube_video: false };
-        assert_eq!(share_url(&Target::Song(song)), "https://music.youtube.com/watch?v=abc123");
-        assert_eq!(share_url(&Target::Playlist("PL123".into())), "https://music.youtube.com/playlist?list=PL123");
-        assert_eq!(share_url(&Target::Album("MPRE123".into())), "https://music.youtube.com/browse/MPRE123");
-        assert_eq!(share_url(&Target::Artist("UC123".into())), "https://music.youtube.com/channel/UC123");
+    fn shares_aveu_links_for_every_music_target() {
+        let song = Track {
+            id: "abc123".into(),
+            title: String::new(),
+            artists: vec![],
+            album: None,
+            duration: None,
+            thumbs: vec![],
+            track_nr: None,
+            plays: None,
+            music_video: false,
+            youtube_video: false,
+        };
+        assert_eq!(
+            share_url(&Target::Song(song)),
+            "https://aveu.syrrnight.workers.dev/music/track/abc123"
+        );
+        assert_eq!(
+            share_url(&Target::Playlist("PL123".into())),
+            "https://aveu.syrrnight.workers.dev/music/playlist/PL123"
+        );
+        assert_eq!(
+            share_url(&Target::Album("MPRE123".into())),
+            "https://aveu.syrrnight.workers.dev/music/album/MPRE123"
+        );
+        assert_eq!(
+            share_url(&Target::Artist("UC123".into())),
+            "https://aveu.syrrnight.workers.dev/music/artist/UC123"
+        );
     }
 }

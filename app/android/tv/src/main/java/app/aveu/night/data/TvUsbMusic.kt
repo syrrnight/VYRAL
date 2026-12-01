@@ -20,6 +20,8 @@ object TvUsbMusic {
     private val audioExtensions = setOf(
         "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "webm", "3gp",
     )
+    private val videoExtensions = setOf("mp4", "mkv", "avi", "mov", "3gp")
+    private val mediaExtensions = audioExtensions + videoExtensions
 
     fun install() {
         LocalMediaRepository.extraLocalMusic = ::withUsbDrives
@@ -67,7 +69,7 @@ object TvUsbMusic {
         dir.listFiles()?.forEach { file ->
             if (file.isDirectory) {
                 scan(context, file, results, knownPaths, maxDepth - 1)
-            } else if (file.isFile && file.extension.lowercase(Locale.ROOT) in audioExtensions) {
+            } else if (file.isFile && file.extension.lowercase(Locale.ROOT) in mediaExtensions) {
                 if (knownPaths.add(file.absolutePath)) {
                     results.add(songFromFile(context, file))
                 }
@@ -81,6 +83,7 @@ object TvUsbMusic {
         var artist = "Unknown Artist"
         var albumName: String? = null
         var durationText: String? = null
+        var isVideo = false
 
         runCatching {
             val retriever = MediaMetadataRetriever()
@@ -94,6 +97,7 @@ object TvUsbMusic {
                     ?.takeUnless { it.isBlank() || it == "<unknown>" }
                 durationText = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull()?.takeIf { it > 0 }?.let(::formatDuration)
+                isVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
             } finally {
                 retriever.release()
             }
@@ -108,6 +112,8 @@ object TvUsbMusic {
             albumName = albumName,
             localUri = uri,
             localPath = file.absolutePath,
+            isVideo = isVideo,
+            isVideoOrigin = isVideo,
             fromAutoplay = false,
         )
     }

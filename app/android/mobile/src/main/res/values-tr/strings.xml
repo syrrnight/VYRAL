@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">Liste kaydırma çubuğu</string>
+    <string name="list_scrollbar_subtitle">Çalma listelerinde, albümlerde ve indirilenlerde hızla gezinmek için kenardaki çubuğu sürükleyin.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">Şu an çalıyor</string>
     <string name="download_channel_name">İndirmeler</string>
@@ -113,6 +115,7 @@
     <string name="update_available">Güncelleme mevcut: v%1$s</string>
     <string name="software_update">Yazılım Güncellemesi</string>
     <string name="update_available_body">aveu %1$s indirilmeye hazır.</string>
+    <string name="update_signing_key_mismatch">Bu güncelleme farklı bir yayıncı anahtarıyla imzalanmış ve bu yüklemenin yerini alamaz.</string>
     <string name="update_downloading_body">aveu %1$s indiriliyor…</string>
     <string name="update_ready_body">aveu %1$s yüklenmeye hazır.</string>
     <string name="update_failed_body">aveu %1$s indirilemedi.</string>
