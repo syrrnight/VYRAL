@@ -181,29 +181,25 @@ mod macos {
 
     use objc2::rc::Retained;
     use objc2::runtime::ProtocolObject;
-    use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability};
+    use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
     use objc2_app_kit::{NSApplication, NSApplicationDelegate};
-    use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSURL};
+    use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSURL};
 
     use super::{Link, parse, push};
 
     static WAKE: OnceLock<Mutex<Box<dyn Fn() + Send>>> = OnceLock::new();
 
-    declare_class!(
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "AveuOpenUrlDelegate"]
+        #[ivars = ()]
         struct OpenUrlDelegate;
-
-        unsafe impl ClassType for OpenUrlDelegate {
-            type Super = NSObject;
-            type Mutability = mutability::MainThreadOnly;
-            const NAME: &'static str = "AveuOpenUrlDelegate";
-        }
-
-        impl DeclaredClass for OpenUrlDelegate {}
 
         unsafe impl NSObjectProtocol for OpenUrlDelegate {}
 
         unsafe impl NSApplicationDelegate for OpenUrlDelegate {
-            #[method(application:openURLs:)]
+            #[unsafe(method(application:openURLs:))]
             fn application_openURLs(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
                 let mut received = false;
                 for index in 0..urls.count() {
@@ -224,7 +220,8 @@ mod macos {
 
     impl OpenUrlDelegate {
         fn new(mtm: MainThreadMarker) -> Retained<Self> {
-            unsafe { msg_send_id![super(mtm.alloc().set_ivars(())), init] }
+            let this = Self::alloc(mtm).set_ivars(());
+            unsafe { msg_send![super(this), init] }
         }
     }
 

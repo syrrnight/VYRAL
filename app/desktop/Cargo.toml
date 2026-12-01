@@ -81,7 +81,7 @@ keyring = { version = "3.6.3", features = ["apple-native"] }
 # macOS's own window materials (NSVisualEffectView) behind the see-through window.
 window-vibrancy = "0.6"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSObject", "NSString", "NSURL"] }
 
 [target.'cfg(unix)'.dependencies]
