@@ -29,6 +29,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import app.aveu.night.sharedui.resources.radio_randomize
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -102,7 +108,13 @@ fun MixesScreen(
     onItemLongPress: ((ShelfItem) -> Unit)? = null,
     recentStations: List<Song> = emptyList(),
     onStartRadio: (Song) -> Unit = {},
+    onRandomizeRadio: () -> Unit = {},
 ) {
+    val randomize by rememberUpdatedState(onRandomizeRadio)
+    LaunchedEffect(signedIn) {
+        randomize()
+        while (true) { delay(60_000); randomize() }
+    }
     val sections = remember(state) { (state as? UiState.Success)?.data?.let(::groupMixes) }
     PullToRefresh(
         refreshing = refreshing,
@@ -132,7 +144,12 @@ fun MixesScreen(
                     )
                 }
             }
-            if (signedIn && recentStations.isNotEmpty()) {
+            item(key = "randomize-radio") {
+                TextButton(onClick = onRandomizeRadio, modifier = Modifier.padding(horizontal = PAGE_GUTTER)) {
+                    Text(stringResource(Res.string.radio_randomize))
+                }
+            }
+            if (recentStations.isNotEmpty()) {
                 item(key = "recent-radio-stations") {
                     RecentRadioStations(recentStations, onStartRadio)
                 }

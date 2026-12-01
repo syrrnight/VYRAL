@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="list_scrollbar">Thanh cuộn danh sách</string>
+    <string name="list_scrollbar_subtitle">Kéo thanh ở cạnh màn hình để cuộn nhanh qua danh sách phát, album và nội dung đã tải xuống.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">Đang phát</string>
     <string name="download_channel_name">Tải xuống</string>
@@ -110,6 +112,7 @@
     <string name="update_available">Có bản cập nhật mới: v%1$s</string>
     <string name="software_update">Cập nhật phần mềm</string>
     <string name="update_available_body">aveu %1$s đã sẵn sàng để tải xuống.</string>
+    <string name="update_signing_key_mismatch">Bản cập nhật này được ký bằng khóa nhà phát hành khác nên không thể thay thế bản cài đặt này.</string>
     <string name="update_downloading_body">Đang tải xuống aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s đã sẵn sàng để cài đặt.</string>
     <string name="update_failed_body">Không thể tải xuống aveu %1$s.</string>

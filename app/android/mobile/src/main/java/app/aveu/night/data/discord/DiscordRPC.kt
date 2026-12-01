@@ -5,6 +5,7 @@ import app.aveu.night.R
 import app.aveu.night.data.model.Song
 import app.aveu.night.data.model.artworkAt
 import app.aveu.night.data.model.youTubeThumbnailFallback
+import app.aveu.night.playback.MusicLink
 import com.my.kizzy.rpc.KizzyRPC
 import com.my.kizzy.rpc.RpcImage
 import java.util.Locale
@@ -27,7 +28,7 @@ import java.util.Locale
  *   │art │  Artist                 <- state
  *   └────┘  Hi-Res Lossless · FLAC · 4608 kbps · 24-bit · 96 kHz
  *           ▁▁▁▁▁▁ 1:04 / 3:47     <- from the timestamps
- *   [ Listen on YouTube Music ]    <- button 1
+ *   [ Listen on aveu        ]   <- button 1
  *   [ Visit aveu           ]   <- button 2
  * ```
  */
@@ -89,7 +90,7 @@ class DiscordRPC(
                 button1Text.ifEmpty { DEFAULT_BUTTON_1 },
                 song,
             )
-            buttonsList.add(resolvedText to watchUrl(song))
+            buttonsList.add(resolvedText to shareUrl(song))
         }
         if (button2Visible) {
             val resolvedText = resolveVariables(
@@ -112,7 +113,7 @@ class DiscordRPC(
             name = name,
             details = songTitleWithRate,
             state = song.artist,
-            detailsUrl = watchUrl(song),
+            detailsUrl = shareUrl(song),
             // Asked for at a size Discord's own card actually draws — the row
             // thumbnail our lists use is 160px and reads soft blown up to the
             // 96dp sleeve in a presence card.
@@ -155,14 +156,14 @@ class DiscordRPC(
     companion object {
         const val PROJECT_URL = "https://github.com/syrrnight/aveu"
 
-        const val DEFAULT_BUTTON_1 = "Listen on YouTube Music"
+        const val DEFAULT_BUTTON_1 = "Listen on aveu"
         const val DEFAULT_BUTTON_2 = "Visit aveu"
 
         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
         private const val ART_PX = 480
 
-        fun watchUrl(song: Song): String =
-            "https://music.youtube.com/watch?v=${song.videoId}"
+        fun shareUrl(song: Song): String =
+            MusicLink.shareUrl("track", song.videoId)
 
         /**
          * Resolves template variables in text.

@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import androidx.compose.ui.res.stringResource
 import app.aveu.night.R
 import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.settings.TvSettings
+import app.aveu.night.data.AppUpdateChecker
 import app.aveu.night.ui.MainViewModel
 import app.aveu.night.ui.tv.TvAppMark
 import app.aveu.night.ui.tv.audio.TvSpatialAudioEngine
@@ -64,6 +66,7 @@ import app.aveu.night.ui.tv.theme.TvGlass
 import app.aveu.night.ui.tv.theme.TvMidnightPalette
 import app.aveu.night.ui.tv.theme.TvOledPalette
 import app.aveu.night.ui.tv.theme.TvType
+import kotlinx.coroutines.launch
 
 private enum class SetupStep { Welcome, SignIn, Appearance, Preferences, Done }
 
@@ -246,6 +249,8 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
     val canvas by AppSettings.animatedCanvas.collectAsState()
     val automix by AppSettings.smartFadeEnabled.collectAsState()
     val spatial by TvSettings.spatialAudioEnabled.collectAsState()
+    val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
+    val updateScope = rememberCoroutineScope()
 
     TvSetupPage(
         title = stringResource(R.string.tv_setup_listening_title),
@@ -277,6 +282,15 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
                     onClick = {
                         TvSettings.setSpatialAudioEnabled(!spatial)
                         TvSpatialAudioEngine.setEnabled(!spatial)
+                    },
+                )
+                TvListRow(
+                    title = stringResource(R.string.nightly_updates),
+                    value = if (nightlyUpdates) "On" else "Off",
+                    onClick = {
+                        val enabled = !nightlyUpdates
+                        AppSettings.setNightlyUpdatesEnabled(enabled)
+                        updateScope.launch { AppUpdateChecker.check() }
                     },
                 )
             }

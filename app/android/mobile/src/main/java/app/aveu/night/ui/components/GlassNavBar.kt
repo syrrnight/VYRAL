@@ -265,7 +265,6 @@ fun GlassNavBar(
                     size = TAB_ICON_SIZE,
                     tint = tint,
                     interactionSource = interaction,
-                    bounceOnPress = true,
                     monochrome = true,
                 )
             }

@@ -26,7 +26,6 @@ import com.composables.sfsymbols.SfSymbolIcon
 import com.composables.sfsymbols.SfWeight
 
 private val layerBounce = SfSymbolEffect.Bounce(scope = SfEffectScope.ByLayer)
-private val pressInward = SfSymbolEffect.Scale(up = false, returns = true)
 
 @Composable
 internal fun LayeredSymbolIcon(
@@ -37,7 +36,6 @@ internal fun LayeredSymbolIcon(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     interactionSource: InteractionSource? = null,
-    bounceOnPress: Boolean = false,
     monochrome: Boolean = false,
 ) {
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -54,7 +52,7 @@ internal fun LayeredSymbolIcon(
         LaunchedEffect(interactionSource) {
             interactionSource.interactions.collect {
                 if (it is PressInteraction.Press) {
-                    effect = if (bounceOnPress) layerBounce else pressInward
+                    effect = layerBounce
                     activation++
                 }
             }
@@ -87,7 +85,6 @@ internal fun LayeredSymbolIcon(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     interactionSource: InteractionSource? = null,
-    bounceOnPress: Boolean = false,
     monochrome: Boolean = false,
 ) {
     val symbol = remember(icon) {
@@ -105,7 +102,6 @@ internal fun LayeredSymbolIcon(
             modifier = modifier,
             active = active,
             interactionSource = interactionSource,
-            bounceOnPress = bounceOnPress,
             monochrome = monochrome,
         )
     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,7 @@ import app.aveu.night.data.model.artworkAt
 import app.aveu.night.download.DownloadProgress
 import app.aveu.night.download.DownloadSession
 import app.aveu.night.download.Downloads
+import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.ui.haptics.Haptic
 import app.aveu.night.ui.haptics.rememberHaptics
 
@@ -204,6 +206,8 @@ fun DownloadManagerPage(
 ) {
     val context = LocalContext.current
     val session by DownloadSession.state.collectAsStateWithLifecycle()
+    val showListScrollbar by AppSettings.showListScrollbar.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
     // Newest ask last, the order the queue will actually reach them in.
     val items = remember(session.items) { session.items.sortedBy { it.sequence } }
 
@@ -211,83 +215,94 @@ fun DownloadManagerPage(
         onDispose { DownloadSession.markSeen() }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-    ) {
-        item(key = "header") {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // The title is the bar's, in the same style as the new-playlist
-                    // form's; a second one here would only repeat it.
-                    Text(
-                        text = session.summary(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (session.failed > 0 && !session.busy) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (session.busy) {
-                        TextButton(
-                            onClick = {
-                                // Only what is still going. Cancelling a finished
-                                // row would drop it from the list, which is the
-                                // one thing this page exists to still be showing.
-                                items.filterNot { it.progress.settled }
-                                    .forEach { Downloads.cancel(it.videoId) }
-                            },
-                        ) {
-                            Text(stringResource(R.string.cancel_all))
-                        }
-                    } else {
-                        TextButton(
-                            onClick = {
-                                DownloadSession.clear()
-                                onCleared()
-                            },
-                        ) {
-                            Text(stringResource(R.string.clear))
-                        }
-                    }
-                }
-
-                // The batch's own bar, under the heading it belongs to. The
-                // per-row bars below are about one track each; this is the one
-                // that answers "how much longer", which is what someone opening
-                // this page mid-album wants.
-                if (session.busy) {
-                    LinearProgressIndicator(
-                        progress = { session.fraction },
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+        ) {
+            item(key = "header") {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(3.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
+                            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // The title is the bar's, in the same style as the new-playlist
+                        // form's; a second one here would only repeat it.
+                        Text(
+                            text = session.summary(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (session.failed > 0 && !session.busy) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (session.busy) {
+                            TextButton(
+                                onClick = {
+                                    // Only what is still going. Cancelling a finished
+                                    // row would drop it from the list, which is the
+                                    // one thing this page exists to still be showing.
+                                    items.filterNot { it.progress.settled }
+                                        .forEach { Downloads.cancel(it.videoId) }
+                                },
+                            ) {
+                                Text(stringResource(R.string.cancel_all))
+                            }
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    DownloadSession.clear()
+                                    onCleared()
+                                },
+                            ) {
+                                Text(stringResource(R.string.clear))
+                            }
+                        }
+                    }
 
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                    // The batch's own bar, under the heading it belongs to. The
+                    // per-row bars below are about one track each; this is the one
+                    // that answers "how much longer", which is what someone opening
+                    // this page mid-album wants.
+                    if (session.busy) {
+                        LinearProgressIndicator(
+                            progress = { session.fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .height(3.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            strokeCap = StrokeCap.Round,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                }
+            }
+
+            items(items, key = { it.videoId }) { item ->
+                DownloadManagerRow(
+                    item = item,
+                    onCancel = { Downloads.cancel(item.videoId) },
+                    onRetry = { Downloads.enqueue(context, item.song, item.from) },
+                )
             }
         }
-
-        items(items, key = { it.videoId }) { item ->
-            DownloadManagerRow(
-                item = item,
-                onCancel = { Downloads.cancel(item.videoId) },
-                onRetry = { Downloads.enqueue(context, item.song, item.from) },
+        if (showListScrollbar) {
+            ListScrollbar(
+                state = listState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding()),
             )
         }
     }

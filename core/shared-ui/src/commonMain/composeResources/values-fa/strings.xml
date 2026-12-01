@@ -86,4 +86,7 @@
     <string name="shelf_artists_on_the_rise">هنرمندان رو به رشد</string>
     <string name="shelf_top_music_videos">برترین ویدیوهای موسیقی</string>
     <string name="shelf_similar_to">مشابه %1$s</string>
+    <string name="load_more_recommendations">پیشنهادهای بیشتر</string>
+    <string name="loading_recommendations">در حال دریافت پیشنهادها…</string>
+    <string name="radio_randomize">ایستگاه‌های تصادفی</string>
 </resources>

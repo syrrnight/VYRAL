@@ -12,6 +12,7 @@
 
 package com.my.kizzy.rpc
 
+import app.aveu.night.data.Http
 import com.my.kizzy.gateway.DiscordWebSocket
 import com.my.kizzy.gateway.entities.presence.Activity
 import com.my.kizzy.gateway.entities.presence.Assets
@@ -39,7 +40,7 @@ open class KizzyRPC(
     private val superPropertiesBase64: String? = null,
 ) {
     private val discordWebSocket = DiscordWebSocket(token, os, browser, device)
-    private val discordApiClient = HttpClient()
+    private val discordApiClient = Http.createClient()
 
     fun closeRPC() {
         discordWebSocket.close()
@@ -165,7 +166,7 @@ open class KizzyRPC(
             userAgent: String = "Discord-Android/314013;RNA",
             superPropertiesBase64: String? = null,
         ): Result<UserInfo> = runCatching {
-            val client = HttpClient()
+            val client = Http.createClient()
             val response = client.get("https://discord.com/api/v9/users/@me") {
                 header("Authorization", token)
                 header("User-Agent", userAgent)

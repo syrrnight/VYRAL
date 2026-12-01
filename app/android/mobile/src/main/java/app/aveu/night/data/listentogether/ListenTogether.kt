@@ -9,10 +9,10 @@ import app.aveu.night.AveuApplication
 import app.aveu.night.BuildConfig
 import app.aveu.night.auth.EncryptedPrefs
 import app.aveu.night.data.DebugLog as Log
+import app.aveu.night.data.Http
 import app.aveu.night.data.settings.AppSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
@@ -225,20 +225,16 @@ object ListenTogether {
         explicitNulls = false
     }
 
-    private val http = HttpClient(OkHttp) {
-        engine {
-            config {
-                // Not the shared [Http.client]: that one is tuned for streaming
-                // media, and its read timeout would take down a socket that is
-                // merely quiet. A party can sit paused for ten minutes and the
-                // connection is not in trouble — the server's own heartbeat and
-                // the ping below are what say whether it is.
-                readTimeout(0, TimeUnit.MILLISECONDS)
-                connectTimeout(15, TimeUnit.SECONDS)
-                pingInterval(20, TimeUnit.SECONDS)
-                retryOnConnectionFailure(true)
-            }
-        }
+    private val http = Http.createClient(
+        engineConfig = {
+            // A paused party can sit quiet; its own heartbeat and ping govern
+            // liveness rather than an HTTP read timeout.
+            readTimeout(0, TimeUnit.MILLISECONDS)
+            connectTimeout(15, TimeUnit.SECONDS)
+            pingInterval(20, TimeUnit.SECONDS)
+            retryOnConnectionFailure(true)
+        },
+    ) {
         install(ContentNegotiation) { json(json) }
         // Installed with no defaults so it changes nothing on its own — the
         // socket in particular must stay open indefinitely. It exists so the

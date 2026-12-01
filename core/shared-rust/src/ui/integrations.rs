@@ -27,12 +27,21 @@ impl App {
 
     pub(super) fn sync_discord(&mut self) {
         let Some(d) = &self.discord else { return };
-        let track = self.playing_track().filter(|_| self.playing() && !self.buffering);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+        let track = self
+            .playing_track()
+            .filter(|_| self.playing() && !self.buffering);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
         let start_ms = now - self.audio.status.position().as_millis() as i64;
         let dur = self.audio.status.duration_ms.load(Ordering::Relaxed) as i64;
         let same = match (track, &self.discord_sent) {
-            (Some(t), Some(b)) => b.video_id == t.id && (start_ms - b.start_ms).abs() < 2000 && b.end_ms.is_some() == (dur > 0),
+            (Some(t), Some(b)) => {
+                b.video_id == t.id
+                    && (start_ms - b.start_ms).abs() < 2000
+                    && b.end_ms.is_some() == (dur > 0)
+            }
             (None, None) => true,
             _ => false,
         };
@@ -67,12 +76,27 @@ impl App {
         if self.lastfm_user.is_none() {
             return;
         }
-        let Some(t) = self.playing_track().filter(|_| self.playing() && !self.buffering) else { return };
+        let Some(t) = self
+            .playing_track()
+            .filter(|_| self.playing() && !self.buffering)
+        else {
+            return;
+        };
         let pos = self.audio.status.position();
         let dur = Duration::from_millis(self.audio.status.duration_ms.load(Ordering::Relaxed));
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
         let play = crate::lastfm::Scrobble {
-            artist: if self.lastfm_primary_only { t.artists.first().map(|a| a.name.clone()).unwrap_or_default() } else { t.artist_line() },
+            artist: if self.lastfm_primary_only {
+                t.artists
+                    .first()
+                    .map(|a| a.name.clone())
+                    .unwrap_or_default()
+            } else {
+                t.artist_line()
+            },
             track: t.title.clone(),
             album: t.album.as_ref().map(|a| a.name.clone()),
             duration: (!dur.is_zero()).then_some(dur.as_secs() as u32),
@@ -86,13 +110,18 @@ impl App {
             self.scrobble = Some((self.generation, false));
             if self.lastfm_now_playing {
                 let p = play.clone();
-                self.backend.spawn(async move { crate::lastfm::now_playing(&http, &p).await });
+                self.backend
+                    .spawn(async move { crate::lastfm::now_playing(&http, &p).await });
             }
             return;
         }
-        if dur >= Duration::from_secs(30) && pos >= (dur / 2).min(Duration::from_secs(240)) && self.scrobble.is_some_and(|(_, done)| !done) {
+        if dur >= Duration::from_secs(30)
+            && pos >= (dur / 2).min(Duration::from_secs(240))
+            && self.scrobble.is_some_and(|(_, done)| !done)
+        {
             self.scrobble = Some((self.generation, true));
-            self.backend.spawn(async move { crate::lastfm::scrobble(&http, play).await });
+            self.backend
+                .spawn(async move { crate::lastfm::scrobble(&http, play).await });
         }
     }
 
@@ -100,9 +129,16 @@ impl App {
         if self.lastfm_busy.swap(true, Ordering::Relaxed) {
             return;
         }
-        let (busy, result, http, backend) = (self.lastfm_busy.clone(), self.lastfm_result.clone(), self.backend.http(), self.backend.clone());
+        let (busy, result, http, backend) = (
+            self.lastfm_busy.clone(),
+            self.lastfm_result.clone(),
+            self.backend.http(),
+            self.backend.clone(),
+        );
         self.backend.spawn(async move {
-            let r = crate::lastfm::sign_in(&http).await.map_err(|e| format!("{e:#}"));
+            let r = crate::lastfm::sign_in(&http)
+                .await
+                .map_err(|e| format!("{e:#}"));
             *result.lock().unwrap() = Some(r);
             busy.store(false, Ordering::Relaxed);
             backend.wake();
@@ -119,17 +155,24 @@ impl App {
         use crate::update::{State, Updater};
         if self.updater.is_none() {
             let c = ctx.clone();
-            self.updater = Some(Updater::new(self.backend.data_dir(), move || c.request_repaint()));
+            self.updater = Some(Updater::new(self.backend.data_dir(), move || {
+                c.request_repaint()
+            }));
         }
-        let Some(u) = self.updater.clone() else { return };
+        let Some(u) = self.updater.clone() else {
+            return;
+        };
         let due = match self.update_checked {
             None => now > 8.0,
             Some(t) => now - t > 6.0 * 3600.0 && !matches!(u.state(), State::Ready { .. }),
         };
-        let enabled = updatable() && dev_var("AVEU_BACKGROUND").is_none_or(|_| dev_var("AVEU_UPDATE_FORCE").is_some() || dev_var("AVEU_UPDATE_FEED").is_some());
+        let enabled = updatable()
+            && dev_var("AVEU_BACKGROUND").is_none_or(|_| {
+                dev_var("AVEU_UPDATE_FORCE").is_some() || dev_var("AVEU_UPDATE_FEED").is_some()
+            });
         if enabled && due {
             self.update_checked = Some(now);
-            u.check();
+            u.check(self.nightly_updates);
         } else if enabled {
             let next = self.update_checked.map_or(8.0, |t| t + 6.0 * 3600.0);
             ctx.request_repaint_after(Duration::from_secs_f64((next - now).max(0.5) + 0.1));
@@ -138,7 +181,10 @@ impl App {
             && !self.update_announced
         {
             self.update_announced = true;
-            self.notes_dialog = Some(notes::NotesDialog { version, ready: true });
+            self.notes_dialog = Some(notes::NotesDialog {
+                version,
+                ready: true,
+            });
         }
     }
 
@@ -179,7 +225,9 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else {
                 let c = ctx.clone();
-                match crate::tray::Tray::new(crate::appicon::get(self.app_icon), move || c.request_repaint()) {
+                match crate::tray::Tray::new(crate::appicon::get(self.app_icon), move || {
+                    c.request_repaint()
+                }) {
                     Ok(t) => {
                         log::info!("closing to the tray");
                         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -193,17 +241,23 @@ impl App {
         }
         #[cfg(windows)]
         if self.tray.is_some()
-            && self.tray_registered_at.is_none_or(|t| t.elapsed() >= TRAY_REREGISTER)
+            && self
+                .tray_registered_at
+                .is_none_or(|t| t.elapsed() >= TRAY_REREGISTER)
         {
             let c = ctx.clone();
-            match crate::tray::Tray::new(crate::appicon::get(self.app_icon), move || c.request_repaint()) {
+            match crate::tray::Tray::new(crate::appicon::get(self.app_icon), move || {
+                c.request_repaint()
+            }) {
                 Ok(t) => {
                     log::info!("re-registered the tray icon");
                     self.tray = Some(t);
                     self.tray_registered_at = Some(std::time::Instant::now());
                 }
                 Err(e) => {
-                    log::warn!("tray icon could not be re-registered: {e:#}; bringing the window back");
+                    log::warn!(
+                        "tray icon could not be re-registered: {e:#}; bringing the window back"
+                    );
                     self.show_window(ctx);
                 }
             }
@@ -236,7 +290,14 @@ impl App {
         let dir = self.backend.data_dir().join("media-cover");
         self.backend.spawn(async move {
             let res = async {
-                let bytes = b.http().get(&url).send().await?.error_for_status()?.bytes().await?;
+                let bytes = b
+                    .http()
+                    .get(&url)
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .bytes()
+                    .await?;
                 let _ = std::fs::remove_dir_all(&dir);
                 std::fs::create_dir_all(&dir)?;
                 let path = dir.join(format!("{video_id}.jpg"));

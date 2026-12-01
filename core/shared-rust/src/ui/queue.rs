@@ -31,7 +31,12 @@ const SAVED_AFTER: usize = 150;
 
 impl Queue {
     pub fn new(repeat: Repeat) -> Self {
-        Self { tracks: Vec::new(), index: None, repeat, fill: None }
+        Self {
+            tracks: Vec::new(),
+            index: None,
+            repeat,
+            fill: None,
+        }
     }
 
     pub fn current(&self) -> Option<&Track> {
@@ -139,14 +144,29 @@ impl Queue {
     }
 
     pub fn add_radio(&mut self, seed: &str, tracks: Vec<Track>) -> bool {
-        let have: std::collections::HashSet<String> = self.tracks.iter().map(|t| t.id.clone()).collect();
+        let have: std::collections::HashSet<String> =
+            self.tracks.iter().map(|t| t.id.clone()).collect();
         let was_at_end = self.at_end();
-        self.tracks.extend(tracks.into_iter().filter(|t| t.id != seed && !have.contains(&t.id)));
+        self.tracks.extend(
+            tracks
+                .into_iter()
+                .filter(|t| t.id != seed && !have.contains(&t.id)),
+        );
         was_at_end
     }
 
-    pub fn fill_from(&mut self, id: &str, load: u64, tracks: Vec<Track>, more: bool, playing_it: bool) -> Option<Filled> {
-        let fill = self.fill.as_mut().filter(|f| f.id == id && f.load == load)?;
+    pub fn fill_from(
+        &mut self,
+        id: &str,
+        load: u64,
+        tracks: Vec<Track>,
+        more: bool,
+        playing_it: bool,
+    ) -> Option<Filled> {
+        let fill = self
+            .fill
+            .as_mut()
+            .filter(|f| f.id == id && f.load == load)?;
         let (shuffled, ran_out) = (fill.shuffled, std::mem::take(&mut fill.ran_out));
         if !more {
             self.fill = None;
@@ -157,10 +177,16 @@ impl Queue {
         let was_at_end = self.at_end();
         self.tracks.extend(tracks);
         if shuffled {
-            let from = self.index.map_or(0, |i| i + if was_at_end { 1 } else { 2 }).min(self.tracks.len());
+            let from = self
+                .index
+                .map_or(0, |i| i + if was_at_end { 1 } else { 2 })
+                .min(self.tracks.len());
             super::shuffle(&mut self.tracks[from..]);
         }
-        Some(Filled { ran_out, was_at_end })
+        Some(Filled {
+            ran_out,
+            was_at_end,
+        })
     }
 
     pub fn saved(&self) -> Option<(&[Track], usize)> {
@@ -176,7 +202,18 @@ mod tests {
     use super::{Queue, QueueFill, Repeat, Track};
 
     fn track(id: &str) -> Track {
-        Track { id: id.into(), title: id.into(), artists: vec![], album: None, duration: None, thumbs: vec![], track_nr: None, plays: None, music_video: false, youtube_video: false }
+        Track {
+            id: id.into(),
+            title: id.into(),
+            artists: vec![],
+            album: None,
+            duration: None,
+            thumbs: vec![],
+            track_nr: None,
+            plays: None,
+            music_video: false,
+            youtube_video: false,
+        }
     }
 
     fn queue(songs: &[&str], index: usize, repeat: Repeat) -> Queue {
@@ -190,7 +227,12 @@ mod tests {
     }
 
     fn filling(id: &str, load: u64, shuffled: bool) -> Option<QueueFill> {
-        Some(QueueFill { id: id.into(), load, shuffled, ran_out: false })
+        Some(QueueFill {
+            id: id.into(),
+            load,
+            shuffled,
+            ran_out: false,
+        })
     }
 
     #[test]
@@ -259,7 +301,10 @@ mod tests {
     #[test]
     fn radio_adds_only_new_songs() {
         let mut q = queue(&["seed", "a"], 1, Repeat::Off);
-        assert!(q.add_radio("seed", vec![track("seed"), track("a"), track("b"), track("c")]));
+        assert!(q.add_radio(
+            "seed",
+            vec![track("seed"), track("a"), track("b"), track("c")]
+        ));
         assert_eq!(ids(&q), ["seed", "a", "b", "c"]);
         assert!(!q.add_radio("seed", vec![track("d")]));
     }
@@ -268,8 +313,14 @@ mod tests {
     fn a_playlist_still_coming_in_fills_the_queue() {
         let mut q = Queue::new(Repeat::Off);
         q.replace(vec![track("a"), track("b")], 0, filling("PL1", 3, false));
-        assert!(q.fill_from("PL2", 3, vec![track("x")], true, true).is_none());
-        assert!(q.fill_from("PL1", 2, vec![track("x")], true, true).is_none());
+        assert!(
+            q.fill_from("PL2", 3, vec![track("x")], true, true)
+                .is_none()
+        );
+        assert!(
+            q.fill_from("PL1", 2, vec![track("x")], true, true)
+                .is_none()
+        );
         let f = q.fill_from("PL1", 3, vec![track("c")], true, true).unwrap();
         assert!(!f.ran_out && !f.was_at_end);
         assert_eq!(ids(&q), ["a", "b", "c"]);
@@ -277,7 +328,9 @@ mod tests {
         q.index = Some(2);
         assert!(!q.advance());
         assert!(q.fill.as_ref().unwrap().ran_out);
-        let f = q.fill_from("PL1", 3, vec![track("d")], false, true).unwrap();
+        let f = q
+            .fill_from("PL1", 3, vec![track("d")], false, true)
+            .unwrap();
         assert!(f.ran_out && f.was_at_end);
         assert!(q.fill.is_none());
         assert!(q.advance());
@@ -301,9 +354,15 @@ mod tests {
     fn filling_stops_when_something_else_plays() {
         let mut q = Queue::new(Repeat::Off);
         q.replace(vec![track("a")], 0, filling("PL1", 1, false));
-        assert!(q.fill_from("PL1", 1, vec![track("b")], true, false).is_none());
+        assert!(
+            q.fill_from("PL1", 1, vec![track("b")], true, false)
+                .is_none()
+        );
         assert!(q.fill.is_some());
-        assert!(q.fill_from("PL1", 1, vec![track("c")], false, false).is_none());
+        assert!(
+            q.fill_from("PL1", 1, vec![track("c")], false, false)
+                .is_none()
+        );
         assert!(q.fill.is_none());
         assert_eq!(ids(&q), ["a"]);
         q.replace(vec![track("a")], 0, filling("PL1", 2, false));

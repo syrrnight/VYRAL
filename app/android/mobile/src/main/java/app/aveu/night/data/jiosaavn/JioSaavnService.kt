@@ -2,8 +2,8 @@ package app.aveu.night.data.jiosaavn
 
 import android.util.Base64
 import app.aveu.night.data.TrackLog
+import app.aveu.night.data.Http
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -129,7 +129,7 @@ object JioSaavnService {
 
     // Note: aveu uses OkHttp engine for ktor
     private val client by lazy {
-        HttpClient(OkHttp) {
+        Http.createClient {
             install(ContentNegotiation) { json(json) }
             install(HttpTimeout) {
                 requestTimeoutMillis = 6_000

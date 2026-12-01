@@ -62,6 +62,10 @@ object StreamResolver {
     @Volatile
     var maxKbps: () -> Int = { Int.MAX_VALUE }
 
+    /** The first YouTube rung to open; the configured ceiling is auditioned once playback starts. */
+    @Volatile
+    var playbackStartMaxKbps: () -> Int = { minOf(maxKbps(), PLAYBACK_START_MAX_KBPS) }
+
     /**
      * Whether the listener says their account has YouTube Premium and wants
      * its higher Opus rung — see [InnerTubeXResolver.extract]'s `premium`.
@@ -273,26 +277,31 @@ object StreamResolver {
      * starting a track, and ExoPlayer asks again for every re-open: each seek
      * outside the buffer, and each range the cache fills in.
      */
-    suspend fun resolve(videoId: String): String {
+    suspend fun resolve(videoId: String): String = resolveAtCeiling(videoId, playbackStartMaxKbps()).url
+
+    /** Resolve one specific rung, used by the low-latency start and later quality audition. */
+    suspend fun resolveAtCeiling(videoId: String, ceilingKbps: Int): Stream {
         init
 
-        recent[videoId]
+        val key = ResolveKey(videoId, ceilingKbps.coerceAtLeast(1))
+
+        recent[key]
             ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
-            ?.let { return it.url }
+            ?.let { return it.stream }
 
         // A verdict, not a failure: asking again cannot change the answer, so
         // every caller after the first is told so without a request being sent.
         // See [rememberUnplayable] for why this is the fix for "stuck loading".
         unplayableReason(videoId)?.let { throw PermanentlyUnplayableException(it) }
 
-        val stream = coalescedResolve(videoId)
+        val stream = coalescedResolve(key)
 
         // The container carries no bitrate field, so this is the only place the
         // real figure is ever known.
         NerdStats.onStreamPicked(videoId, stream.kbps)
         stream.loudnessDb?.let { loudness[videoId] = it }
-        remember(videoId, stream.url)
-        return stream.url
+        remember(key, stream)
+        return stream
     }
 
     /** Per-track loudness, read once and kept for as long as the process runs. */
@@ -402,15 +411,15 @@ object StreamResolver {
      * single largest producer of lines in the log, and every one of them was
      * previously filed against whatever happened to be playing while the walk
      * ran, which for read-ahead is the track before this one.
-     */    private suspend fun coalescedResolve(videoId: String): Stream {
-        inFlight[videoId]?.let { return it.await() }
+     */    private suspend fun coalescedResolve(key: ResolveKey): Stream {
+        inFlight[key]?.let { return it.await() }
         // Started lazily so that losing the race below costs nothing: the walk
         // that gets discarded has not run a line, so cancelling it fires no
         // requests and leaves no half-finished deferred behind.
-        val walk = resolverScope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
-            resolveUncached(videoId)
+        val walk = resolverScope.async(TrackLog.about(key.videoId), start = CoroutineStart.LAZY) {
+            resolveUncached(key.videoId, key.ceilingKbps)
         }
-        val running = inFlight.putIfAbsent(videoId, walk)
+        val running = inFlight.putIfAbsent(key, walk)
         if (running != null) {
             walk.cancel()
             return running.await()
@@ -428,20 +437,23 @@ object StreamResolver {
         // same videoId, which is exactly what the logs show: two overlapping
         // resolves for one track, 4472ms and 4620ms, 2.8s of them concurrent,
         // each paying for the other's round trips. The doc comment above
-        // promised one walk per videoId and the finally guaranteed the opposite.
-        walk.invokeOnCompletion { inFlight.remove(videoId, walk) }
+        // promised one walk per video and quality rung, and the finally
+        // guaranteed the opposite.
+        walk.invokeOnCompletion { inFlight.remove(key, walk) }
         walk.start()
         return walk.await()
     }
 
-    private val inFlight = ConcurrentHashMap<String, Deferred<Stream>>()
+    private data class ResolveKey(val videoId: String, val ceilingKbps: Int)
+
+    private val inFlight = ConcurrentHashMap<ResolveKey, Deferred<Stream>>()
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private suspend fun resolveUncached(videoId: String): Stream {
+    private suspend fun resolveUncached(videoId: String, ceilingKbps: Int): Stream {
         val resolveStart = MonotonicClock.nowMs()
         val stream = try {
-            timed("$videoId InnerTubeX") { innerTubeXStreamAllowingUploads(videoId) }
+            timed("$videoId InnerTubeX") { innerTubeXStreamAllowingUploads(videoId, ceilingKbps) }
                 ?.let { found ->
                     // A live broadcast's adaptive URL is one window of a stream
                     // that keeps growing: it plays the few seconds that exist
@@ -451,7 +463,7 @@ object StreamResolver {
                 }
                 ?: run {
                     TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
-                    timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
+                    timed("$videoId newPipeStream") { newPipeStream(videoId) { candidates -> underCeiling(candidates, ceilingKbps) } }
                 }
         } catch (e: CancellationException) {
             throw e
@@ -757,9 +769,6 @@ object StreamResolver {
      * everything is above it (e.g. Low on a track that only has 130kbps+), take
      * the cheapest available rather than failing.
      */
-    private fun <T> pickForQuality(candidates: List<Pair<Int, T>>): T? =
-        underCeiling(candidates, maxKbps())
-
     /**
      * Highest of [candidates] at or under [maxKbps]; if everything is above it
      * — Standard on a track whose AAC ladder starts at 256, say — the cheapest
@@ -963,9 +972,9 @@ object StreamResolver {
         val videoId = InnerTubeXResolver.onRefused(url)
             // The map is a latency cache of a few dozen entries, so finding the
             // way back from a URL costs nothing worth measuring.
-            ?: recent.entries.firstOrNull { it.value.url == url }?.key
+            ?: recent.entries.firstOrNull { it.value.stream.url == url }?.key?.videoId
             ?: return
-        recent.remove(videoId)
+        recent.keys.removeIf { it.videoId == videoId }
     }
 
     // ---- Failsafe -----------------------------------------------------------
@@ -1227,12 +1236,12 @@ object StreamResolver {
     suspend fun contentLength(videoId: String): Long? =
         resolve(videoId).toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
 
-    private class Resolved(val url: String, val at: Long)
+    private class Resolved(val stream: Stream, val at: Long)
 
     /**
-     * Stream URLs already resolved, by videoId — and, since [resolve] only ever
-     * stores one that has served bytes, already known good rather than merely
-     * recent.
+     * Stream URLs already resolved, by video and quality ceiling. Startup and
+     * later quality auditions intentionally keep separate entries, each
+     * already known good rather than merely recent.
      *
      * Google issues them with several hours of validity, so the ceiling here is
      * chosen for a different reason: a URL is tied to the playback session that
@@ -1240,19 +1249,21 @@ object StreamResolver {
      * enough to fail a play. Twenty minutes covers a track and the seeking
      * around it while staying well inside the window where the URL is good.
      */
-    private val recent = ConcurrentHashMap<String, Resolved>()
+    private val recent = ConcurrentHashMap<ResolveKey, Resolved>()
 
     private const val URL_TTL_MS = 20 * 60 * 1000L
 
     /** Enough for the queue in hand; this is a latency cache, not a store. */
     private const val MAX_REMEMBERED = 32
 
-    private fun remember(videoId: String, url: String) {
+    private fun remember(key: ResolveKey, stream: Stream) {
         if (recent.size >= MAX_REMEMBERED) {
             val cutoff = MonotonicClock.nowMs() - URL_TTL_MS
             recent.entries.removeAll { it.value.at < cutoff }
             if (recent.size >= MAX_REMEMBERED) recent.clear()
         }
-        recent[videoId] = Resolved(url, MonotonicClock.nowMs())
+        recent[key] = Resolved(stream, MonotonicClock.nowMs())
     }
+
+    const val PLAYBACK_START_MAX_KBPS = 64
 }

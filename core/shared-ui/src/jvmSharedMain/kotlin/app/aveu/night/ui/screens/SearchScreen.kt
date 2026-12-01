@@ -16,6 +16,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import app.aveu.night.ui.components.PillSegmentedControl
 import app.aveu.night.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -443,13 +444,15 @@ private fun LazyListScope.browseMoodGenres(
                     .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
             ) {
                 row.forEach { category ->
+                    val interaction = remember(category.browseId, category.params) { MutableInteractionSource() }
                     MoodGenreSleeve(
                         item = category,
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(MOOD_CARD_ASPECT)
                             .clip(RoundedCornerShape(15.dp))
-                            .clickable { onCategoryClick(category) },
+                            .clickable(interactionSource = interaction, indication = null) { onCategoryClick(category) },
+                        interactionSource = interaction,
                         titleStyle = MaterialTheme.typography.bodyLarge,
                     )
                 }

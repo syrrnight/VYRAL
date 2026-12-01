@@ -36,6 +36,8 @@ import app.aveu.night.ui.tv.components.TvEmptyState
 import app.aveu.night.ui.tv.components.TvErrorState
 import app.aveu.night.ui.tv.components.TvLockup
 import app.aveu.night.ui.tv.components.TvShelfTitle
+import app.aveu.night.ui.tv.components.TvButton
+import kotlinx.coroutines.delay
 import app.aveu.night.ui.tv.theme.TvDimensions
 import app.aveu.night.ui.tv.theme.TvGlass
 import kotlinx.coroutines.launch
@@ -51,11 +53,14 @@ fun TvRadioScreen(
     val signedIn by viewModel.signedIn.collectAsState()
     val history by viewModel.history.collectAsState()
     val mixes by viewModel.mixes.collectAsState()
+    val randomStations by viewModel.radioStations.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(signedIn) {
         viewModel.loadHistory()
         viewModel.onMixesShown()
+        viewModel.randomizeRadio()
+        while (true) { delay(60_000); viewModel.randomizeRadio() }
     }
 
     LazyVerticalGrid(
@@ -70,7 +75,10 @@ fun TvRadioScreen(
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
     ) {
-        when (val state = history) {
+        item(key = "randomize-radio", span = { GridItemSpan(maxLineSpan) }) {
+            TvButton(text = "Randomize stations", onClick = viewModel::randomizeRadio)
+        }
+        when (val state = if (randomStations.isNotEmpty()) UiState.Success(randomStations) else history) {
             UiState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
                     TvActivityIndicator()

@@ -29,6 +29,9 @@ sealed interface LinkRequest {
     /** "Play music", with nothing said about what. */
     data object Resume : LinkRequest
 
+    /** The local listening summary, opened from a shared Replay link. */
+    data object Replay : LinkRequest
+
     /**
      * An audio file another app asked to have played — "Open with" from a file
      * manager, a tapped attachment — by the `content://` or `file://` uri it
@@ -52,6 +55,14 @@ sealed interface LinkRequest {
  * round trip before anything happens on screen.
  */
 object MusicLink {
+    fun shareUrl(kind: String, id: String): String = Uri.Builder()
+        .scheme("https")
+        .authority("aveu.syrrnight.workers.dev")
+        .appendPath("music")
+        .appendPath(kind)
+        .appendPath(id)
+        .build()
+        .toString()
 
     /**
      * Marks an intent as already read.
@@ -119,6 +130,12 @@ object MusicLink {
     fun parse(uri: Uri): LinkRequest? {
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         val segments = uri.pathSegments.orEmpty()
+        if (uri.scheme.equals("aveu", ignoreCase = true)) {
+            return parseAveuLink(host, segments)
+        }
+        if (host == "aveu.syrrnight.workers.dev") {
+            return parseAveuSharePath(segments)
+        }
         if (host == "youtu.be") {
             return segments.firstOrNull()?.let(::track)
         }
@@ -161,6 +178,30 @@ object MusicLink {
     private fun playlist(listId: String): LinkRequest.Page? {
         if (listId.isEmpty()) return null
         return LinkRequest.Page(if (listId.startsWith("VL")) listId else "VL$listId")
+    }
+
+    private fun aveuMusic(segments: List<String>): LinkRequest? {
+        if (segments.size != 2) return null
+        val (kind, id) = segments
+        if (id.isBlank()) return null
+        return when (kind) {
+            "track" -> track(id)
+            "album", "artist" -> LinkRequest.Page(id)
+            "playlist" -> playlist(id)
+            else -> null
+        }
+    }
+
+    internal fun parseAveuLink(host: String, segments: List<String>): LinkRequest? = when {
+        host == "replay" && segments.isEmpty() -> LinkRequest.Replay
+        host == "music" -> aveuMusic(segments)
+        else -> null
+    }
+
+    internal fun parseAveuSharePath(segments: List<String>): LinkRequest? = when {
+        segments == listOf("replay") -> LinkRequest.Replay
+        segments.firstOrNull() == "music" -> aveuMusic(segments.drop(1))
+        else -> null
     }
 
     /**

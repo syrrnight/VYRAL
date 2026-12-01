@@ -22,12 +22,17 @@ impl App {
     }
 
     pub(super) fn no_lyrics(&self) -> bool {
-        self.playing_track().is_some_and(|track| track.youtube_video)
+        self.playing_track()
+            .is_some_and(|track| track.youtube_video)
             || (self.lyrics.is_some() && self.lyric_choice().is_none())
     }
 
     pub(super) fn request_lyric_extras(&mut self) {
-        if self.playing_track().is_some_and(|track| track.youtube_video) || !(self.show_roman || self.show_trans) {
+        if self
+            .playing_track()
+            .is_some_and(|track| track.youtube_video)
+            || !(self.show_roman || self.show_trans)
+        {
             return;
         }
         let Some(l) = self.lyric_choice() else { return };
@@ -40,13 +45,25 @@ impl App {
         let needs = l.lines.iter().any(|x| {
             !x.instrumental
                 && !x.text.trim().is_empty()
-                && ((self.show_roman && x.romanization.is_none() && crate::translate::non_latin(&x.text))
+                && ((self.show_roman
+                    && x.romanization.is_none()
+                    && crate::translate::non_latin(&x.text))
                     || (self.show_trans && lyric_prefs::shipped_translation(x, &target).is_none()))
         });
         let req = needs.then(|| Req::LyricsExtras {
             video_id: id.clone(),
             source: l.provider.key().to_owned(),
-            lines: l.lines.iter().map(|x| if x.instrumental { String::new() } else { x.text.clone() }).collect(),
+            lines: l
+                .lines
+                .iter()
+                .map(|x| {
+                    if x.instrumental {
+                        String::new()
+                    } else {
+                        x.text.clone()
+                    }
+                })
+                .collect(),
             lang: l.language.clone(),
             target,
         });
@@ -61,7 +78,12 @@ impl App {
     }
 
     pub(super) fn playing_as(&self) -> Option<&Track> {
-        self.playing_as.as_ref().filter(|p| p.generation == self.generation && self.current_id() == Some(p.listed.as_str())).map(|p| &p.song)
+        self.playing_as
+            .as_ref()
+            .filter(|p| {
+                p.generation == self.generation && self.current_id() == Some(p.listed.as_str())
+            })
+            .map(|p| &p.song)
     }
 
     pub(super) fn playing_track(&self) -> Option<&Track> {
@@ -77,16 +99,24 @@ impl App {
     }
 
     pub(super) fn mixing(&self) -> bool {
-        self.mix_from.as_ref().is_some_and(|h| h.started && self.audio.status.mixing())
+        self.mix_from
+            .as_ref()
+            .is_some_and(|h| h.started && self.audio.status.mixing())
     }
 
     pub(super) fn mix_hold_pos(&self, h: &MixFrom) -> f32 {
-        self.audio.status.outgoing_position().as_secs_f32().min(h.total)
+        self.audio
+            .status
+            .outgoing_position()
+            .as_secs_f32()
+            .min(h.total)
     }
 
     pub(super) fn watch_mix(&mut self) -> bool {
         let pos = self.audio.status.position().as_secs_f32();
-        let Some(h) = &mut self.mix_from else { return false };
+        let Some(h) = &mut self.mix_from else {
+            return false;
+        };
         if let Some(duration) = self.audio.status.mix_duration(self.generation) {
             h.started = true;
             h.mix = duration;
@@ -99,11 +129,15 @@ impl App {
     }
 
     pub(super) fn mix_over(&self) -> bool {
-        self.mix_from.as_ref().is_some_and(|h| h.started && !self.audio.status.mixing())
+        self.mix_from
+            .as_ref()
+            .is_some_and(|h| h.started && !self.audio.status.mixing())
     }
 
     pub(super) fn shown(&self) -> Option<&Track> {
-        self.mix_hold().map(|h| &h.track).or_else(|| self.playing_track())
+        self.mix_hold()
+            .map(|h| &h.track)
+            .or_else(|| self.playing_track())
     }
 
     pub(super) fn release_mix(&mut self) {
@@ -118,32 +152,69 @@ impl App {
         if self.playing_as().is_none() {
             return;
         }
-        let at = self.audio.status.position();
+        let at = self
+            .resume_at
+            .unwrap_or_else(|| self.audio.status.position_smooth());
+        let from = self.playing_id().map(str::to_owned);
         self.playing_as = None;
+        self.next_as = None;
+        self.resume_song_version = false;
         if self.playing() || self.buffering {
-            self.play_current_at(at, false);
+            self.play_current_from(at, false, from);
         } else {
             self.resume_at = Some(at);
+            self.resume_from = from;
         }
     }
 
     pub(super) fn play_song_version(&mut self) {
+        let at = self
+            .resume_at
+            .unwrap_or_else(|| self.audio.status.position_smooth());
+        let from = self.playing_id().map(str::to_owned);
         let keep = std::mem::replace(&mut self.play_songs, true);
-        self.play_current_at(Duration::ZERO, false);
+        self.playing_as = None;
+        self.next_as = None;
+        self.resume_song_version = true;
+        if self.playing() || self.buffering {
+            self.play_current_from(at, false, from);
+        } else {
+            self.resume_at = Some(at);
+            self.resume_from = from;
+        }
         self.play_songs = keep;
     }
 
     pub(super) fn play_video_version(&mut self) {
-        let Some(track) = self.current().cloned() else { return };
-        match self.video_of.as_ref().filter(|(listed, _)| *listed == track.id) {
+        let Some(track) = self.current().cloned() else {
+            return;
+        };
+        match self
+            .video_of
+            .as_ref()
+            .filter(|(listed, _)| *listed == track.id)
+        {
             Some((_, Some(video))) => {
+                self.resume_song_version = false;
+                let at = self
+                    .resume_at
+                    .unwrap_or_else(|| self.audio.status.position_smooth());
+                let from = self.playing_id().map(str::to_owned);
                 self.next_as = Some(video.clone());
-                self.play_current_at(Duration::ZERO, false);
+                if self.playing() || self.buffering {
+                    self.play_current_from(at, false, from);
+                } else {
+                    self.resume_at = Some(at);
+                    self.resume_from = from;
+                }
             }
             Some((_, None)) => self.toast("No music video found for this song.".to_owned()),
             None => {
                 self.video_wanted = true;
-                self.backend.request(Req::VideoOf { generation: self.generation, track });
+                self.backend.request(Req::VideoOf {
+                    generation: self.generation,
+                    track,
+                });
             }
         }
     }
@@ -153,22 +224,32 @@ impl App {
             return;
         }
         if track.music_video {
-            self.backend.request(Req::Prefetch { video_id: track.id.clone(), song_of: Some(track.clone()), track: Some(track.clone()) });
+            self.backend.request(Req::Prefetch {
+                video_id: track.id.clone(),
+                song_of: Some(track.clone()),
+                track: Some(track.clone()),
+            });
         } else {
-            self.backend.request(Req::VideoOf { generation: self.generation, track: track.clone() });
+            self.backend.request(Req::VideoOf {
+                generation: self.generation,
+                track: track.clone(),
+            });
         }
     }
 
     pub(super) fn song_of(&self, t: &Track) -> Option<Track> {
-        (self.play_songs && t.music_video && !t.youtube_video && !self.jam.active()).then(|| t.clone())
+        (self.play_songs && t.music_video && !t.youtube_video && !self.jam.active())
+            .then(|| t.clone())
     }
 
     pub(super) fn playing(&self) -> bool {
-        self.audio.status.playing.load(Ordering::Relaxed)
+        self.audio.status.is_playing()
     }
 
     pub(super) fn request_art(&mut self) {
-        let Some(track) = self.current().cloned() else { return };
+        let Some(track) = self.current().cloned() else {
+            return;
+        };
         if self.art_key.as_deref() == Some(track.id.as_str()) {
             return;
         }
@@ -182,7 +263,12 @@ impl App {
         self.play_list_filling(tracks, start, None);
     }
 
-    pub(super) fn play_list_filling(&mut self, tracks: Vec<Track>, start: usize, fill: Option<QueueFill>) {
+    pub(super) fn play_list_filling(
+        &mut self,
+        tracks: Vec<Track>,
+        start: usize,
+        fill: Option<QueueFill>,
+    ) {
         if !self.queue.replace(tracks, start, fill) {
             return;
         }
@@ -191,19 +277,38 @@ impl App {
     }
 
     pub(super) fn restore_session(&mut self, json: &str) {
-        let Ok(mut s) = serde_json::from_str::<Session>(json) else { return };
-        if s.queue.get(s.index).is_some_and(|track| track.id.starts_with("radio:")) {
+        let Ok(mut s) = serde_json::from_str::<Session>(json) else {
+            return;
+        };
+        if s.queue
+            .get(s.index)
+            .is_some_and(|track| track.id.starts_with("radio:"))
+        {
             return;
         }
-        s.index -= s.queue.iter().take(s.index).filter(|track| track.id.starts_with("radio:")).count();
+        s.index -= s
+            .queue
+            .iter()
+            .take(s.index)
+            .filter(|track| track.id.starts_with("radio:"))
+            .count();
         s.queue.retain(|track| !track.id.starts_with("radio:"));
-        let Some(track) = s.queue.get(s.index).cloned() else { return };
+        let Some(track) = s.queue.get(s.index).cloned() else {
+            return;
+        };
         self.queue.adopt(s.queue, s.index);
         let shown = s.playing_as.clone().unwrap_or_else(|| track.clone());
-        self.playing_as = s.playing_as.map(|song| PlayingAs { generation: self.generation, listed: track.id.clone(), song });
+        self.playing_as = s.playing_as.map(|song| PlayingAs {
+            generation: self.generation,
+            listed: track.id.clone(),
+            song,
+        });
         let dur = shown.duration.map_or(s.duration_ms, |d| d as u64 * 1000);
         self.audio.status.duration_ms.store(dur, Ordering::Relaxed);
-        self.audio.status.position_ms.store(s.position_ms, Ordering::Relaxed);
+        self.audio
+            .status
+            .position_ms
+            .store(s.position_ms, Ordering::Relaxed);
         self.resume_at = Some(Duration::from_millis(s.position_ms));
         self.listened_at = s.listened_at;
         self.request_art();
@@ -219,7 +324,9 @@ impl App {
         let focused = ctx.input(|i| i.focused);
         let refocused = focused && !std::mem::replace(&mut self.was_focused, focused);
         let idle = !self.playing() && !self.buffering && !self.jam.active() && self.smoke.is_none();
-        let due = self.queue_checked.is_none_or(|t| refocused && now - t > 60.0);
+        let due = self
+            .queue_checked
+            .is_none_or(|t| refocused && now - t > 60.0);
         if self.logged_in && idle && due && std::env::var_os("AVEU_SMOKE").is_none() {
             self.queue_checked = Some(now);
             self.backend.request(Req::ServerQueue);
@@ -227,24 +334,39 @@ impl App {
     }
 
     pub(super) fn adopt_server_queue(&mut self, q: crate::ytm::ServerQueue) {
-        let Some(track) = q.tracks.get(q.index).cloned() else { return };
+        let Some(track) = q.tracks.get(q.index).cloned() else {
+            return;
+        };
         let idle = !self.playing() && !self.buffering && !self.jam.active();
-        if !idle || q.watched_at <= self.listened_at + 60 || self.current_id() == Some(track.id.as_str()) {
+        if !idle
+            || q.watched_at <= self.listened_at + 60
+            || self.current_id() == Some(track.id.as_str())
+        {
             return;
         }
-        log::info!("picking up {} from another device ({} in its queue)", track.id, q.tracks.len());
+        log::info!(
+            "picking up {} from another device ({} in its queue)",
+            track.id,
+            q.tracks.len()
+        );
         self.queue.adopt(q.tracks, q.index);
         self.playing_as = None;
         self.queue_source = None;
         self.listened_at = q.watched_at;
         self.audio.send(AudioCmd::Stop);
-        self.audio.status.duration_ms.store(track.duration.map_or(0, |d| d as u64 * 1000), Ordering::Relaxed);
+        self.audio.status.duration_ms.store(
+            track.duration.map_or(0, |d| d as u64 * 1000),
+            Ordering::Relaxed,
+        );
         self.audio.status.position_ms.store(0, Ordering::Relaxed);
         self.resume_at = Some(Duration::ZERO);
         self.resume_counts = true;
         self.request_art();
         self.backend.request(Req::Lyrics(track.clone()));
-        self.toast(format!("Picked up \"{}\" from your other device. Press play to carry on.", track.title));
+        self.toast(format!(
+            "Picked up \"{}\" from your other device. Press play to carry on.",
+            track.title
+        ));
     }
 
     pub(super) fn session_json(&self) -> Option<String> {
@@ -254,7 +376,11 @@ impl App {
             index,
             position_ms: self.audio.status.position().as_millis() as u64,
             duration_ms: self.audio.status.duration_ms.load(Ordering::Relaxed),
-            listened_at: if self.playing() { unix_now() } else { self.listened_at },
+            listened_at: if self.playing() {
+                unix_now()
+            } else {
+                self.listened_at
+            },
             playing_as: self.playing_as().cloned(),
         })
         .ok()
@@ -264,16 +390,24 @@ impl App {
         const MAX_RECOVERIES: u32 = 3;
         if self.recoveries < MAX_RECOVERIES {
             self.recoveries += 1;
-            log::warn!("playback interrupted at {at:?} ({reason}); reopening (try {})", self.recoveries);
+            log::warn!(
+                "playback interrupted at {at:?} ({reason}); reopening (try {})",
+                self.recoveries
+            );
             self.play_current_at(at, false);
             return;
         }
         log::warn!("playback interrupted at {at:?} ({reason}); giving up");
-        self.audio.status.position_ms.store(at.as_millis() as u64, Ordering::Relaxed);
+        self.audio
+            .status
+            .position_ms
+            .store(at.as_millis() as u64, Ordering::Relaxed);
         self.resume_at = Some(at);
         self.buffering = false;
         let title = self.current().map(|t| t.title.clone()).unwrap_or_default();
-        self.toast(format!("Lost the connection while playing \"{title}\". Press play to pick up where it stopped."));
+        self.toast(format!(
+            "Lost the connection while playing \"{title}\". Press play to pick up where it stopped."
+        ));
     }
 
     pub(super) fn play_current(&mut self) {
@@ -282,7 +416,13 @@ impl App {
     }
 
     pub(super) fn play_current_at(&mut self, at: Duration, report: bool) {
-        let Some(track) = self.current().cloned() else { return };
+        self.play_current_from(at, report, None);
+    }
+
+    fn play_current_from(&mut self, at: Duration, report: bool, from: Option<String>) {
+        let Some(track) = self.current().cloned() else {
+            return;
+        };
         let mixing = self.pending_mix.is_some();
         if track.youtube_video && !mixing && at.is_zero() && crate::motion::supported() {
             self.np_tab = super::NpTab::Art;
@@ -291,22 +431,61 @@ impl App {
         if !mixing {
             self.mix_from = None;
         }
-        let carried = self.next_as.take().or_else(|| if at.is_zero() || self.jam.active() { None } else { self.playing_as().cloned() });
+        let carried = self.next_as.take().or_else(|| {
+            if at.is_zero() || self.jam.active() {
+                None
+            } else {
+                self.playing_as().cloned()
+            }
+        });
         self.queue.started();
         self.resume_at = None;
+        self.resume_from = None;
         self.resume_counts = false;
         self.generation += 1;
-        self.audio.status.wanted_gen.store(self.generation, Ordering::Relaxed);
+        self.audio
+            .status
+            .wanted_gen
+            .store(self.generation, Ordering::Relaxed);
         self.audio_info = None;
         let shown = carried.clone().unwrap_or_else(|| track.clone());
-        self.audio.status.duration_ms.store(shown.duration.map_or(0, |d| d as u64 * 1000), Ordering::Relaxed);
-        self.audio.send(if self.handoff && at.is_zero() { AudioCmd::Handoff } else { AudioCmd::Stop });
+        self.audio.status.duration_ms.store(
+            shown.duration.map_or(0, |d| d as u64 * 1000),
+            Ordering::Relaxed,
+        );
+        self.audio.send(if self.handoff && at.is_zero() {
+            AudioCmd::Handoff
+        } else {
+            AudioCmd::StopAt(at)
+        });
         self.buffering = true;
         self.seek_drag = None;
-        let song_of = if carried.is_none() && at.is_zero() { self.song_of(&track) } else { None };
-        self.playing_as = carried.clone().map(|song| PlayingAs { generation: self.generation, listed: track.id.clone(), song });
+        let force_song = std::mem::take(&mut self.resume_song_version);
+        let song_of = if choose_song_version(carried.is_some(), at, from.is_some(), force_song) {
+            if force_song {
+                Some(track.clone())
+            } else {
+                self.song_of(&track)
+            }
+        } else {
+            None
+        };
+        self.playing_as = carried.clone().map(|song| PlayingAs {
+            generation: self.generation,
+            listed: track.id.clone(),
+            song,
+        });
         self.video_wanted = false;
-        self.backend.request(Req::Play { video_id: track.id.clone(), generation: self.generation, at, report, song_of, song: carried.clone(), track: Some(track.clone()) });
+        self.backend.request(Req::Play {
+            video_id: track.id.clone(),
+            generation: self.generation,
+            at,
+            report,
+            song_of,
+            song: carried.clone(),
+            track: Some(track.clone()),
+            from,
+        });
         if carried.is_none() {
             self.load_other_version(&track);
         }
@@ -323,11 +502,19 @@ impl App {
     }
 
     pub(super) fn show_in_media(&mut self, shown: &Track) {
-        let Some(track) = self.current().cloned().map(|t| self.with_cover(&t)) else { return };
+        let Some(track) = self.current().cloned().map(|t| self.with_cover(&t)) else {
+            return;
+        };
         let Some(m) = &mut self.media else { return };
         let by_url = matches!(crate::proxy::active(), crate::proxy::Setting::System);
         let art = backend::art_url(&track);
-        m.set_track(&shown.title, &shown.artist_line(), shown.album.as_ref().map(|a| a.name.as_str()), art.as_deref().filter(|_| by_url), shown.duration);
+        m.set_track(
+            &shown.title,
+            &shown.artist_line(),
+            shown.album.as_ref().map(|a| a.name.as_str()),
+            art.as_deref().filter(|_| by_url),
+            shown.duration,
+        );
         if !by_url && let Some(url) = art {
             self.fetch_media_cover(track.id.clone(), url);
         }
@@ -347,18 +534,28 @@ impl App {
     }
 
     pub(super) fn top_up(&mut self) {
-        if self.autoplay && !self.jam.guest() && self.queue.fill.is_none() && self.queue.at_end()
+        if self.autoplay
+            && !self.jam.guest()
+            && self.queue.fill.is_none()
+            && self.queue.at_end()
             && let Some(t) = self.current().filter(|t| !t.youtube_video).cloned()
             && self.radio_pending.as_deref() != Some(t.id.as_str())
         {
             self.radio_pending = Some(t.id.clone());
-            self.backend.request(Req::Radio { song_of: self.song_of(&t), seed: t.id });
+            self.backend.request(Req::Radio {
+                song_of: self.song_of(&t),
+                seed: t.id,
+            });
         }
     }
 
     pub(crate) fn set_crossfade(&self) {
         self.audio.set_automix(self.automix);
-        self.audio.set_crossfade(if self.crossfade || self.automix { self.crossfade_secs } else { 0 });
+        self.audio.set_crossfade(if self.crossfade || self.automix {
+            self.crossfade_secs
+        } else {
+            0
+        });
         if self.automix
             && let Some(track) = self.playing_track().cloned()
         {
@@ -370,22 +567,37 @@ impl App {
         if !self.sponsorblock || self.segments.is_some() {
             return;
         }
-        let Some(video_id) = self.playing_id().map(str::to_owned) else { return };
+        let Some(video_id) = self.playing_id().map(str::to_owned) else {
+            return;
+        };
         self.backend.request(Req::Segments { video_id });
     }
 
     pub(super) fn skip_segments(&mut self, ctx: &egui::Context, now: f64) {
-        if !self.sponsorblock || self.jam.guest() || self.resume_at.is_some() || self.buffering || !self.playing() {
+        if !self.sponsorblock
+            || self.jam.guest()
+            || self.resume_at.is_some()
+            || self.buffering
+            || !self.playing()
+        {
             return;
         }
-        let Some((id, segs)) = &self.segments else { return };
+        let Some((id, segs)) = &self.segments else {
+            return;
+        };
         if self.playing_id() != Some(id.as_str()) || now - self.segment_skipped < 1.5 {
             return;
         }
-        let Some(duration) = self.audio.status.duration().map(|d| d.as_secs_f64()) else { return };
+        let Some(duration) = self.audio.status.duration().map(|d| d.as_secs_f64()) else {
+            return;
+        };
         let pos = self.audio.status.position().as_secs_f64();
         let mut segs = segs.iter().filter(|s| s.fits(duration));
-        let Some(seg) = segs.clone().find(|s| pos >= s.start && pos < s.end - 0.3).copied() else {
+        let Some(seg) = segs
+            .clone()
+            .find(|s| pos >= s.start && pos < s.end - 0.3)
+            .copied()
+        else {
             if let Some(next) = segs.find(|s| s.start > pos) {
                 ctx.request_repaint_after(Duration::from_secs_f64(next.start - pos + 0.05));
             }
@@ -400,13 +612,18 @@ impl App {
                 self.next();
             }
         } else {
-            self.audio.send(AudioCmd::Seek(Duration::from_secs_f64(seg.end)));
+            self.audio
+                .send(AudioCmd::Seek(Duration::from_secs_f64(seg.end)));
         }
     }
 
     pub(super) fn prefetch_next(&self) {
         if let Some(t) = self.queue.upcoming() {
-            self.backend.request(Req::Prefetch { video_id: t.id.clone(), song_of: self.song_of(t), track: Some(t.clone()) });
+            self.backend.request(Req::Prefetch {
+                video_id: t.id.clone(),
+                song_of: self.song_of(t),
+                track: Some(t.clone()),
+            });
         }
     }
 
@@ -436,7 +653,10 @@ impl App {
     pub(super) fn seek_to(&mut self, at: Duration) {
         if self.resume_at.is_some() {
             self.resume_at = Some(at);
-            self.audio.status.position_ms.store(at.as_millis() as u64, Ordering::Relaxed);
+            self.audio
+                .status
+                .position_ms
+                .store(at.as_millis() as u64, Ordering::Relaxed);
         } else {
             self.audio.send(AudioCmd::Seek(at));
         }
@@ -451,11 +671,16 @@ impl App {
         }
         if let Some(at) = self.resume_at {
             let report = std::mem::take(&mut self.resume_counts);
-            self.play_current_at(at, report);
+            let from = self.resume_from.take();
+            self.play_current_from(at, report, from);
             return;
         }
         let playing = self.playing();
-        self.audio.send(if playing { AudioCmd::Pause } else { AudioCmd::Resume });
+        self.audio.send(if playing {
+            AudioCmd::Pause
+        } else {
+            AudioCmd::Resume
+        });
     }
 
     pub(super) fn shuffle_upcoming(&mut self) {
@@ -470,5 +695,33 @@ impl App {
 }
 
 fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn choose_song_version(carried: bool, at: Duration, switching: bool, force_song: bool) -> bool {
+    !carried && (force_song || (at.is_zero() && !switching))
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+    #[test]
+    fn an_explicit_video_choice_is_not_overridden_by_the_audio_preference() {
+        for (carried, seconds, switching, force_song, expected) in [
+            (false, 0, false, false, true),
+            (false, 42, false, false, false),
+            (false, 42, true, false, false),
+            (false, 0, true, false, false),
+            (false, 42, true, true, true),
+            (true, 42, true, true, false),
+        ] {
+            assert_eq!(
+                choose_song_version(carried, Duration::from_secs(seconds), switching, force_song),
+                expected,
+                "carried={carried}, at={seconds}, switching={switching}, song={force_song}"
+            );
+        }
+    }
 }

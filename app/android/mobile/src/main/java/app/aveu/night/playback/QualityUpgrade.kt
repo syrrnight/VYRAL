@@ -4,6 +4,8 @@ import android.net.Uri
 import android.util.Log
 import app.aveu.night.data.TrackLog
 import app.aveu.night.data.NerdStats
+import app.aveu.night.data.innertube.StreamResolver
+import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.sources.SourceResolver
 import app.aveu.night.data.sources.SourceStream
 import app.aveu.night.data.sources.StreamFormat
@@ -206,9 +208,9 @@ object QualityUpgrade {
         // lookup that was still running got cancelled outright the moment
         // YouTube won the race, so a 320kbps source never finished and never
         // played. [SourceResolver.upgradeFor] applies the real quality bar.
-        if (target.title.isBlank() || target.isVideo ||
-            mediaId in refused ||
-            !SourceResolver.canSubstituteForYouTube()
+        val canUpgradeYouTube = AppSettings.effectiveAudioQuality.maxKbps > StreamResolver.PLAYBACK_START_MAX_KBPS
+        if (target.title.isBlank() || target.isVideo || mediaId in refused ||
+            (!SourceResolver.canSubstituteForYouTube() && !canUpgradeYouTube)
         ) {
             inFlight?.cancel()
             return false
@@ -293,10 +295,11 @@ object QualityUpgrade {
         if (mediaId !in handAsked && DirectSourceGate.isActive() && !StreamChoice.isYouTube(mediaId)) {
             return false
         }
-        // Same widening as [settledForLess]: a track playing off the cache is
-        // worth a second look whenever anything outranks YouTube, not only
-        // when lossless was asked for.
-        return SourceResolver.canSubstituteForYouTube()
+        // A low-latency YouTube start also needs a second look when the
+        // configured ceiling allows a better YouTube rung. This must not
+        // depend on an alternate provider being configured.
+        return SourceResolver.canSubstituteForYouTube() ||
+            AppSettings.effectiveAudioQuality.maxKbps > StreamResolver.PLAYBACK_START_MAX_KBPS
     }
 
     /**
@@ -511,11 +514,17 @@ object QualityUpgrade {
             // again from scratch — this time waiting on every module, which is
             // what the live path could not afford to do. The source already
             // serving the track is left out — see [SourceResolver.upgradeFor].
-            SourceResolver.upgradeFor(
+            val sourceUpgrade = SourceResolver.upgradeFor(
                 waiting.target.copy(durationSec = effectiveDurationSec),
                 playing = waiting.playing,
                 servedBy = waiting.servedBy,
-            ).also {
+            )
+            val upgrade = sourceUpgrade ?: youtubeQualityUpgrade(
+                mediaId = mediaId,
+                durationSec = effectiveDurationSec,
+                playing = waiting.playing,
+            )
+            upgrade.also {
                 found = it
                 if (it != null && needsLosslessFollowUp(it.format)) {
                     followUps[mediaId] = waiting.copy(
@@ -559,6 +568,37 @@ object QualityUpgrade {
             // happened — see this function's own documentation.
             if (found == null) NerdStats.onLosslessRaceEnd(mediaId)
         }
+    }
+
+    private suspend fun youtubeQualityUpgrade(
+        mediaId: String,
+        durationSec: Int?,
+        playing: StreamFormat?,
+    ): SourceStream? {
+        val ceiling = AppSettings.effectiveAudioQuality.maxKbps
+        if (ceiling <= StreamResolver.PLAYBACK_START_MAX_KBPS ||
+            ceiling <= (playing?.kbps ?: StreamResolver.PLAYBACK_START_MAX_KBPS)
+        ) return null
+        val stream = try {
+            StreamResolver.resolveAtCeiling(mediaId, ceiling)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.d(TAG, "YouTube quality follow-up failed for $mediaId: ${e.message}", about = mediaId)
+            return null
+        }
+        val mime = stream.mimeType.lowercase()
+        val format = StreamFormat(
+            codec = when {
+                "opus" in mime || "webm" in mime -> "opus"
+                "mp4" in mime || "aac" in mime -> "aac"
+                else -> null
+            },
+            kbps = stream.kbps.takeIf { it > 0 },
+        )
+        if (!SourceResolver.worthSwapping(format, playing)) return null
+        TrackLog.d(TAG, "YouTube quality follow-up found ${format.summary} for $mediaId", about = mediaId)
+        return SourceStream(url = stream.url, format = format, durationSec = durationSec)
     }
 
     /**

@@ -8,16 +8,21 @@ use tokio::runtime::Runtime;
 use crate::art::Art;
 use crate::audio::{AudioCmd, AudioHandle};
 use crate::lyrics::{self, LyricsSet};
-use crate::model::{self, Card, Target, Thumb, Track, sized};
+use crate::model::{self, Card, Shelf, Target, Thumb, Track, sized};
 use crate::stream::{self, Shared};
 use crate::{hires, innertube, jsc, webmusic, ytdlp, ytm, ytmapi};
 
 pub enum Req {
     Home(Option<String>),
     HomeMore(String),
+    ShelfMore(model::ShelfPage),
+    HomePicks { shelves: Vec<Shelf>, local: Vec<Track> },
+    HomePicksMore { seeds: Vec<Track>, exclude: Vec<String>, used: Vec<String> },
+    HomeStation { destination: crate::top_picks::Destination, history: Vec<Track>, generation: u64 },
     MoreQuickPicks(String),
     Explore(Vec<String>),
     Moods,
+    Mixes,
     Mood { browse_id: String, params: Option<String> },
     Search(String),
     RadioSearch(String),
@@ -43,17 +48,20 @@ pub enum Req {
     Art { key: String, url: String },
     AppleArtist { id: String, name: String },
     SongCover { track: Track },
-    Canvas { key: String, album: String, artist: String, title: Option<String> },
+    Canvas { key: String, album: String, artist: String, title: Option<String>, spotify_enabled: bool, spotify_first: bool },
     Video { id: String, height: u32 },
     VideoOf { generation: u64, track: Track },
     ArtistSignature { key: String, endpoint: String, name: String },
     Radio { seed: String, song_of: Option<Track> },
     PlayCollection { target: Target },
-    Play { video_id: String, generation: u64, at: std::time::Duration, report: bool, song_of: Option<Track>, song: Option<Track>, track: Option<Track> },
+    Play { video_id: String, generation: u64, at: std::time::Duration, report: bool, song_of: Option<Track>, song: Option<Track>, track: Option<Track>, from: Option<String> },
     Prefetch { video_id: String, song_of: Option<Track>, track: Option<Track> },
     Like { video_id: String, like: bool },
     LikeMany { video_ids: Vec<String>, like: bool },
     Dislike(String),
+    SetSubscription { channel_id: String, followed: bool },
+    SyncLibraryChange(model::PendingLibraryChange),
+    SyncLocalPlaylist(model::LocalPlaylist),
     CreatePlaylist { title: String, video_ids: Vec<String> },
     EditPlaylist { id: String, title: String, description: String, privacy: Option<String> },
     AddToPlaylist { playlist_id: String, video_ids: Vec<String> },
@@ -70,9 +78,14 @@ impl Req {
     fn name(&self) -> &'static str {
         match self {
             Req::Home(_) | Req::HomeMore(_) => "Loading home",
+            Req::ShelfMore(_) => "Loading more shelf items",
+            Req::HomePicks { .. } => "Loading top picks",
+            Req::HomePicksMore { .. } => "Loading more recommendations",
+            Req::HomeStation { .. } => "Starting station",
             Req::MoreQuickPicks(_) => "Loading more picks",
             Req::Explore(_) => "Loading explore",
             Req::Moods => "Loading moods",
+            Req::Mixes => "Loading mixes",
             Req::Mood { .. } => "Loading the mood",
             Req::Search(_) | Req::YoutubeSearch(_) => "Search",
             Req::Suggest { .. } => "Suggest",
@@ -105,6 +118,9 @@ impl Req {
             Req::Prefetch { .. } => "Prefetch",
             Req::Like { .. } | Req::LikeMany { .. } => "Like",
             Req::Dislike(_) => "Dislike",
+            Req::SetSubscription { .. } => "Follow artist",
+            Req::SyncLibraryChange(_) => "Sync local library",
+            Req::SyncLocalPlaylist(_) => "Sync local playlist",
             Req::CreatePlaylist { .. } => "Create playlist",
             Req::EditPlaylist { .. } => "Edit playlist",
             Req::AddToPlaylist { .. } => "Add to playlist",
@@ -119,14 +135,16 @@ impl Req {
     }
 
     fn quiet(&self) -> bool {
-        matches!(self, Req::Suggest { .. } | Req::Moods | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::Canvas { .. } | Req::Video { .. } | Req::SongCover { .. } | Req::ArtistSignature { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
+        matches!(self, Req::Suggest { .. } | Req::Moods | Req::Mixes | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::Canvas { .. } | Req::Video { .. } | Req::SongCover { .. } | Req::ArtistSignature { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
     }
 }
 
 pub struct Explore {
+    pub shelves: Vec<Shelf>,
     pub new_albums: Vec<Card>,
     pub charts: Vec<Card>,
     pub top: Vec<Track>,
+    pub fresh_tracks: Vec<Track>,
 }
 
 pub struct SearchResults {
@@ -179,6 +197,7 @@ pub struct ArtistPage {
     pub name: String,
     pub banner: Vec<Thumb>,
     pub subscribers: Option<u64>,
+    pub subscription: Option<Subscription>,
     pub description: Option<String>,
     pub top: Vec<Track>,
     pub top_playlist: Option<String>,
@@ -187,11 +206,19 @@ pub struct ArtistPage {
     pub similar: Vec<Card>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Subscription {
+    pub channel_id: String,
+    pub subscribed: bool,
+}
+
 pub struct Library {
     pub playlists: Vec<Card>,
     pub albums: Vec<Card>,
+    pub artists: Vec<Card>,
     pub playlists_failed: bool,
     pub albums_failed: bool,
+    pub artists_failed: bool,
 }
 
 pub struct Channels {
@@ -203,9 +230,14 @@ pub struct Channels {
 pub enum Resp {
     Home(ytm::HomePage),
     HomeMore(ytm::HomePage),
+    ShelfMore { source: model::ShelfPage, result: Result<model::ShelfBatch, String> },
+    HomePicks(Vec<crate::top_picks::Pick>),
+    HomePicksMore { seeds: Vec<String>, result: Result<Vec<crate::top_picks::Pick>, String> },
+    HomeStation { destination: crate::top_picks::Destination, generation: u64, tracks: Result<Vec<Track>, String> },
     QuickPicksMore { seed: String, tracks: Vec<Track> },
     Explore(Explore),
     Moods(Vec<model::MoodSection>),
+    Mixes(Result<Vec<Card>, String>),
     Mood(model::MoodPage),
     Search(SearchResults),
     YoutubeSearch { query: String, tracks: Result<Vec<Track>, String> },
@@ -230,13 +262,16 @@ pub enum Resp {
     Art { key: String, art: Art },
     AppleArtist { id: String, info: Option<crate::apple::Artwork> },
     SongCover { id: String, song: Option<Track> },
-    Canvas { key: String, url: Option<String> },
+    Canvas { key: String, artwork: Option<crate::canvas::Artwork> },
     Video { id: String, height: u32, clip: Option<crate::motion::Clip> },
     VideoOf { generation: u64, listed: String, video: Option<Track> },
     ArtistSignature { key: String, signature: Option<crate::artist_signature::Signature> },
     Radio { seed: String, tracks: Vec<Track> },
     PlayQueue { target: Target, tracks: Vec<Track> },
     Liked { video_id: String, like: bool },
+    SubscriptionChanged { channel_id: String, followed: bool, error: Option<String> },
+    LibraryChangeSynced { change: model::PendingLibraryChange, error: Option<String> },
+    LocalPlaylistSynced { snapshot: model::LocalPlaylist, remote_id: Option<String>, error: Option<String> },
     LikeProgress { taken: Vec<String>, done: usize, total: usize, like: bool },
     LikedMany { video_ids: Vec<String>, failed: Vec<String>, like: bool },
     PlaylistCreated { id: String, songs: usize },
@@ -256,10 +291,16 @@ impl Resp {
             self,
             Resp::Home(_)
                 | Resp::HomeMore(_)
+                | Resp::Explore(_)
+                | Resp::ShelfMore { .. }
+                | Resp::HomePicks(_)
+                | Resp::HomePicksMore { .. }
+                | Resp::HomeStation { .. }
                 | Resp::QuickPicksMore { .. }
                 | Resp::Suggest { .. }
                 | Resp::Library(_)
                 | Resp::History(_)
+                | Resp::Mixes(_)
                 | Resp::Uploads(_)
                 | Resp::Account { .. }
                 | Resp::Channels(_)
@@ -267,6 +308,8 @@ impl Resp {
                 | Resp::Liked { .. }
                 | Resp::LikeProgress { .. }
                 | Resp::LikedMany { .. }
+                | Resp::SubscriptionChanged { .. }
+                | Resp::LibraryChangeSynced { .. }
         )
     }
 
@@ -276,6 +319,38 @@ impl Resp {
 }
 
 pub const LIKE_GAP: std::time::Duration = std::time::Duration::from_millis(400);
+
+fn playlist_delta(local: &model::LocalPlaylist, remote: &Collection) -> (Vec<(String, String)>, Vec<String>) {
+    let desired: std::collections::HashSet<_> = local.tracks.iter().map(|t| t.id.as_str()).collect();
+    let base: std::collections::HashSet<_> = local.base_tracks.iter().map(String::as_str).collect();
+    let remote_ids: std::collections::HashSet<_> = remote.tracks.iter().map(|t| t.id.as_str()).collect();
+    let remove = remote.tracks.iter().enumerate().filter(|(_, t)| base.contains(t.id.as_str()) && !desired.contains(t.id.as_str()))
+        .filter_map(|(i, t)| remote.set_ids.get(i)?.as_ref().map(|set| (t.id.clone(), set.clone()))).collect();
+    let add = local.tracks.iter().filter(|t| !remote_ids.contains(t.id.as_str())).map(|t| t.id.clone()).collect();
+    (remove, add)
+}
+
+async fn sync_local_playlist(api: &ytmapi::Api, playlist: &model::LocalPlaylist, remote_id: &mut Option<String>) -> anyhow::Result<()> {
+    let epoch = api.epoch();
+    let check = || -> anyhow::Result<()> {
+        anyhow::ensure!(api.epoch() == epoch && api.library_scope().is_some_and(|(account, profile)| playlist.account_id.as_deref() == Some(account.as_str()) && playlist.profile_id == profile), "the active YouTube Music account changed");
+        Ok(())
+    };
+    check()?;
+    if playlist.deleted {
+        if let Some(id) = remote_id { ytm::delete_playlist(api, id).await?; }
+        return Ok(());
+    }
+    if remote_id.is_none() { *remote_id = Some(ytm::create_playlist(api, &playlist.title, None).await?); }
+    let id = remote_id.as_deref().unwrap();
+    check()?;
+    ytm::edit_playlist(api, id, &playlist.title, &playlist.description, None).await?;
+    let remote = ytm::playlist(api, id, true, None).await?;
+    let (remove, add) = playlist_delta(playlist, &remote);
+    for chunk in remove.chunks(50) { check()?; ytm::remove_videos(api, id, chunk).await?; }
+    for chunk in add.chunks(50) { check()?; ytm::add_videos(api, id, chunk).await?; }
+    Ok(())
+}
 
 pub static LIKES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -360,8 +435,10 @@ type StreamSlot = Arc<std::sync::Mutex<Option<(String, Arc<Shared>)>>>;
 type SongCell = Arc<tokio::sync::OnceCell<Option<Track>>>;
 
 const PLAY_SONG_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
-const PREFETCH_SONG_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+const PREFETCH_SONG_WAIT: std::time::Duration = PLAY_SONG_WAIT;
 const HIRES_WAIT: std::time::Duration = std::time::Duration::from_secs(12);
+const PREFETCH_HEADROOM_BYTES: u64 = 2 * 1024 * 1024;
+const PREFETCH_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
 #[derive(Clone)]
 pub struct Backend {
@@ -384,6 +461,7 @@ pub struct Backend {
     upgrading: Arc<std::sync::Mutex<Option<u64>>>,
     automix_attempted: Arc<std::sync::Mutex<Option<u64>>>,
     songs: Arc<std::sync::Mutex<std::collections::HashMap<String, SongCell>>>,
+    offline_only: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Backend {
@@ -410,7 +488,8 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), upgrading: Default::default(), automix_attempted: Default::default(), songs: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), upgrading: Default::default(), automix_attempted: Default::default(), songs: Default::default(), offline_only: Default::default() };
+        backend.audio.init_cast(backend.rt.handle().clone(), backend.http(), backend.wake.clone());
         backend.keep_signed_in();
         Ok(backend)
     }
@@ -420,7 +499,8 @@ impl Backend {
         let this = self.clone();
         self.rt.spawn(async move {
             loop {
-                if this.api.account().is_some() {
+                tokio::time::sleep(EVERY).await;
+                if this.api.account().is_some() && !this.is_offline_only() {
                     this.api.ensure_visitor().await;
                     match this.api.rotate().await {
                         Ok(()) => log::debug!("session cookies refreshed"),
@@ -428,7 +508,6 @@ impl Backend {
                         Err(e) => log::info!("refreshing session cookies failed: {e:#}"),
                     }
                 }
-                tokio::time::sleep(EVERY).await;
             }
         });
     }
@@ -436,7 +515,7 @@ impl Backend {
     async fn check_session(&self) {
         static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _one = CHECKING.lock().await;
-        if self.api.account().is_none() {
+        if self.api.account().is_none() || self.is_offline_only() {
             return;
         }
         for attempt in 0..2 {
@@ -485,6 +564,26 @@ impl Backend {
 
     pub fn api(&self) -> Arc<ytmapi::Api> {
         self.api.clone()
+    }
+
+    pub fn set_offline_only(&self, enabled: bool) {
+        self.offline_only.store(enabled, Ordering::Relaxed);
+        if enabled {
+            if let Some((_, stream)) = self.current.lock().unwrap().as_ref()
+                && !stream.is_complete()
+            {
+                stream.cancel();
+            }
+            if let Some((_, stream)) = self.prefetched.lock().unwrap().take()
+                && !stream.is_complete()
+            {
+                stream.cancel();
+            }
+        }
+    }
+
+    fn is_offline_only(&self) -> bool {
+        self.offline_only.load(Ordering::Relaxed)
     }
 
     pub fn http(&self) -> reqwest::Client {
@@ -553,6 +652,11 @@ impl Backend {
     }
 
     async fn handle(&self, req: Req) -> Option<Resp> {
+        if self.is_offline_only() && !allowed_during_offline(&req) {
+            return (!req.quiet()).then(|| Resp::Error(
+                "Offline Only is on. Downloaded songs can play; turn it off to use online features.".into(),
+            ));
+        }
         let api = &*self.api;
         let me = self.is_logged_in();
         let (what, quiet) = (req.name(), req.quiet());
@@ -560,6 +664,19 @@ impl Backend {
             Ok(Some(match req {
                 Req::Home(params) => Resp::Home(ytm::home(api, params.as_deref(), me).await?),
                 Req::HomeMore(token) => Resp::HomeMore(ytm::home_more(api, &token, me).await?),
+                Req::ShelfMore(source) => {
+                    let result = ytm::shelf_more(api, &source, me).await.map_err(|e| format!("{e:#}"));
+                    Resp::ShelfMore { source, result }
+                }
+                Req::HomePicks { shelves, local } => Resp::HomePicks(crate::top_picks::build(api, &shelves, &local, me).await),
+                Req::HomePicksMore { seeds, exclude, used } => {
+                    let (seeds, result) = crate::top_picks::more(api, seeds, exclude, used, me).await;
+                    Resp::HomePicksMore { seeds, result }
+                }
+                Req::HomeStation { destination, history, generation } => {
+                    let tracks = crate::top_picks::queue(api, &destination, &history, me).await.map_err(|e| format!("{e:#}"));
+                    Resp::HomeStation { destination, generation, tracks }
+                }
                 Req::MoreQuickPicks(seed) => {
                     let tracks = ytm::radio(api, &seed, me, 0).await?;
                     Resp::QuickPicksMore { seed, tracks }
@@ -572,6 +689,7 @@ impl Backend {
                     ytm::mood_art(api, &mut sections, me).await;
                     Resp::Moods(sections)
                 }
+                Req::Mixes => Resp::Mixes(ytm::mixed_for_you(api).await.map_err(|e| format!("{e:#}"))),
                 Req::Mood { browse_id, .. } if browse_id == ytm::PODCASTS => Resp::Mood(ytm::podcasts(api, me).await?),
                 Req::Mood { browse_id, params } => Resp::Mood(ytm::mood_page(api, &browse_id, params.as_deref(), me).await?),
                 Req::Search(query) => self.search(query, me).await?,
@@ -658,24 +776,12 @@ impl Backend {
                     log::info!("cover for '{}': {}", track.title, song.as_ref().map_or("none".to_owned(), |s| format!("'{}'", s.title)));
                     Resp::SongCover { id: track.id, song }
                 }
-                Req::Canvas { key, album, artist, title } => {
+                Req::Canvas { key, album, artist, title, spotify_enabled, spotify_first } => {
                     let http = self.http();
                     let album = Some(album.as_str()).filter(|a| !a.is_empty());
-                    let apple = match (title.as_deref(), album) {
-                        (Some(t), _) => crate::apple::song_motion(&http, t, &artist, album).await,
-                        (None, Some(a)) => crate::apple::album_motion(&http, a, &artist).await,
-                        (None, None) => None,
-                    };
-                    let url = match apple.and_then(|m| m.square) {
-                        Some(url) => Some(url),
-                        None => match (title.as_deref(), album) {
-                            (Some(t), _) => crate::tidal::cover(&http, t, &artist, album, false).await,
-                            (None, Some(a)) => crate::tidal::cover(&http, a, &artist, None, true).await,
-                            (None, None) => None,
-                        },
-                    };
-                    log::info!("canvas for '{}' by '{artist}': {}", title.as_deref().or(album).unwrap_or_default(), url.as_deref().unwrap_or("none"));
-                    Resp::Canvas { key, url }
+                    let artwork = crate::canvas::resolve(&http, self.data_dir(), title.as_deref(), &artist, album, spotify_enabled, spotify_first).await;
+                    log::info!("canvas for '{}': {:?}", title.as_deref().or(album).unwrap_or_default(), artwork.as_ref().map(|a| a.source));
+                    Resp::Canvas { key, artwork }
                 }
                 Req::Video { id, height } => {
                     let clip = self.video_file(&id, height).await.inspect_err(|e| log::warn!("video {id}: {e:#}")).ok();
@@ -733,7 +839,7 @@ impl Backend {
                     let failed = results.iter().filter(|r| r.is_err()).count();
                     Resp::DownloadedAll { name, done: results.len() - failed, failed }
                 }
-                Req::Play { video_id, generation, at, report, song_of, song, track } => match self.start_playback(&video_id, song_of.as_ref(), song, track.as_ref(), generation, at, report).await {
+                Req::Play { video_id, generation, at, report, song_of, song, track, from } => match self.start_playback(&video_id, song_of.as_ref(), song, track.as_ref(), generation, at, report, from.as_deref()).await {
                     Ok(()) => return Ok(None),
                     Err(e) => Resp::PlayError { generation, msg: format!("{e:#}") },
                 },
@@ -750,6 +856,24 @@ impl Backend {
                     ytm::dislike(api, &video_id).await?;
                     Resp::Liked { video_id, like: false }
                 }
+                Req::SetSubscription { channel_id, followed } => {
+                    match ytm::set_subscription(api, &channel_id, followed).await {
+                        Ok(()) => Resp::SubscriptionChanged { channel_id, followed, error: None },
+                        Err(error) => Resp::SubscriptionChanged { channel_id, followed, error: Some(format!("{error:#}")) },
+                    }
+                }
+                Req::SyncLibraryChange(change) => {
+                    let error = match self.api.library_scope() {
+                        Some((account, profile)) if change.account_id.as_deref() == Some(account.as_str()) && change.profile_id.as_deref() == profile.as_deref() => {
+                            match apply_library_change(api, &change).await {
+                                Ok(()) => None,
+                                Err(error) => Some(format!("{error:#}")),
+                            }
+                        }
+                        _ => Some("the active YouTube Music account changed".to_owned()),
+                    };
+                    Resp::LibraryChangeSynced { change, error }
+                }
                 Req::CreatePlaylist { title, video_ids } => {
                     let id = match video_ids.as_slice() {
                         [] => ytm::create_playlist(api, &title, None).await?,
@@ -757,6 +881,11 @@ impl Backend {
                         many => ytm::create_playlist_with(api, &title, many).await?,
                     };
                     Resp::PlaylistCreated { id, songs: video_ids.len() }
+                }
+                Req::SyncLocalPlaylist(snapshot) => {
+                    let mut remote_id = snapshot.remote_id.clone();
+                    let error = sync_local_playlist(api, &snapshot, &mut remote_id).await.err().map(|e| format!("{e:#}"));
+                    Resp::LocalPlaylistSynced { snapshot, remote_id, error }
                 }
                 Req::EditPlaylist { id, title, description, privacy } => {
                     ytm::edit_playlist(api, &id, &title, &description, privacy.as_deref()).await?;
@@ -805,12 +934,22 @@ impl Backend {
 
     async fn explore(&self, preferred_artists: &[String], me: bool) -> anyhow::Result<Resp> {
         let api = &*self.api;
-        let (charts, new) = tokio::join!(ytm::charts(api), ytm::new_albums(api, me));
-        let charts = charts?;
+        let (shelves, charts) = tokio::join!(ytm::explore(api, me), ytm::charts(api));
+        let shelves = shelves.unwrap_or_default();
+        let charts = charts.unwrap_or(ytm::Charts { top: Vec::new(), playlists: Vec::new(), artists: Vec::new() });
+        let new = if shelves.is_empty() { ytm::new_albums(api, me).await.unwrap_or_default() } else { Vec::new() };
+        anyhow::ensure!(!shelves.is_empty() || !new.is_empty() || !charts.top.is_empty() || !charts.playlists.is_empty(), "Explore couldn't load. Try again.");
+        let albums: Vec<_> = shelves.iter().flat_map(|s| match &s.kind { model::ShelfKind::Cards(c) => c.as_slice(), _ => &[] }).chain(new.iter())
+            .filter_map(|c| if let Target::Album(id) = &c.target { Some(id.clone()) } else { None }).take(3).collect();
+        let fresh = futures_util::future::join_all(albums.iter().map(|id| ytm::album(api, id))).await;
+        let mut seen = std::collections::HashSet::new();
+        let fresh_tracks = fresh.into_iter().filter_map(Result::ok).flat_map(|a| a.tracks.into_iter().take(24)).filter(|t| seen.insert(t.id.clone())).collect();
         Ok(Resp::Explore(Explore {
-            new_albums: popular_new_albums(&new.unwrap_or_default(), &charts.artists, preferred_artists),
+            shelves,
+            new_albums: popular_new_albums(&new, &charts.artists, preferred_artists),
             charts: charts.playlists,
             top: charts.top,
+            fresh_tracks,
         }))
     }
 
@@ -833,22 +972,26 @@ impl Backend {
 
     async fn library(&self) -> anyhow::Result<Resp> {
         let api = &*self.api;
-        let (pls, albums) = tokio::join!(ytm::saved_playlists(api), ytm::saved_albums(api));
-        let pls = match (pls, &albums) {
-            (Err(e), Err(_)) => return Err(e),
-            (pls, _) => pls,
-        };
+        let (pls, albums, artists) = tokio::join!(ytm::saved_playlists(api), ytm::saved_albums(api), ytm::saved_artists(api));
+        if let (Err(error), Err(_), Err(_)) = (&pls, &albums, &artists) {
+            return Err(anyhow::anyhow!("saved library didn't load: {error:#}"));
+        }
         if let Err(e) = &pls {
             log::warn!("saved playlists didn't load: {e:#}");
         }
         if let Err(e) = &albums {
             log::warn!("saved albums didn't load: {e:#}");
         }
+        if let Err(e) = &artists {
+            log::warn!("saved artists didn't load: {e:#}");
+        }
         Ok(Resp::Library(Library {
             playlists_failed: pls.is_err(),
             albums_failed: albums.is_err(),
+            artists_failed: artists.is_err(),
             playlists: pls.map(|p| p.into_iter().filter(saved_playlist_visible).collect()).unwrap_or_default(),
             albums: albums.unwrap_or_default(),
+            artists: artists.unwrap_or_default(),
         }))
     }
 
@@ -888,7 +1031,13 @@ impl Backend {
         let video_id = song.map_or(video_id, |s| s.id);
         let playing = self.current.lock().unwrap().as_ref().map(|(_, s)| s.clone());
         if let Some(s) = playing {
-            s.finished().await;
+            while self.audio.status.wanted_gen.load(Ordering::Relaxed) == generation
+                && !s.download_finished()
+                && s.buffered_ahead_bytes() < PREFETCH_HEADROOM_BYTES
+                && s.error().is_none()
+            {
+                tokio::time::sleep(PREFETCH_POLL).await;
+            }
         }
         if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation
             || self.prefetched.lock().unwrap().as_ref().is_some_and(|(id, _)| *id == video_id)
@@ -951,18 +1100,28 @@ impl Backend {
         Ok(())
     }
 
-    async fn start_playback(&self, listed: &str, song_of: Option<&Track>, carried: Option<Track>, track: Option<&Track>, generation: u64, at: std::time::Duration, report: bool) -> anyhow::Result<()> {
+    async fn start_playback(&self, listed: &str, song_of: Option<&Track>, carried: Option<Track>, track: Option<&Track>, generation: u64, at: std::time::Duration, report: bool, from: Option<&str>) -> anyhow::Result<()> {
         let t0 = std::time::Instant::now();
         let was_carried = carried.is_some();
-        let mut song = match carried {
-            Some(song) => Some(song),
-            None => self.song_version(listed, song_of, PLAY_SONG_WAIT).await,
+        let mut song = if self.is_offline_only() {
+            carried
+                .filter(|song| crate::downloads::path(&song.id).is_some() || crate::downloads::local_path(&song.id).is_some())
+                .or_else(|| crate::downloads::song_for(listed))
+        } else {
+            match carried {
+                Some(song) => Some(song),
+                None => self.song_version(listed, song_of, PLAY_SONG_WAIT).await,
+            }
         };
         let meta = song.clone().or_else(|| song_of.cloned()).or_else(|| track.cloned());
         if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation {
             return Ok(());
         }
         let mut video_id = song.as_ref().map_or(listed, |s| s.id.as_str()).to_owned();
+        anyhow::ensure!(
+            !self.is_offline_only() || crate::downloads::path(&video_id).is_some() || crate::downloads::local_path(&video_id).is_some(),
+            "This media file is no longer available on this device",
+        );
         let prefetched = self.prefetched.lock().unwrap().take();
         let reverted = self.reverted.lock().unwrap().contains(&video_id);
         let replay = self.current.lock().unwrap().take().filter(|(id, s)| !reverted && *id == video_id && s.info.is_none() && s.is_complete()).map(|(_, s)| s);
@@ -1002,7 +1161,7 @@ impl Backend {
                 }
             }
         };
-        let fallback = song.is_some().then(|| (self.clone(), listed.to_owned(), report));
+        let fallback = song.is_some().then(|| (self.clone(), listed.to_owned(), report, video_id.clone()));
         if let Some(song) = song {
             log::info!("play {listed} as its song {video_id}");
             if !was_carried {
@@ -1011,10 +1170,24 @@ impl Backend {
             }
         }
         let video_id = video_id.as_str();
+        let at = from.map_or(at, |from| self.api.version_position(from, video_id, at));
         *self.current.lock().unwrap() = Some((video_id.to_owned(), shared.clone()));
         log::debug!("play {video_id} (gen {generation}): stream open in {:?}", t0.elapsed());
         if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation {
             shared.cancel();
+            return Ok(());
+        }
+
+        if !self.is_offline_only() && let Some(cast) = self.audio.cast().filter(|cast| cast.active()) {
+            let track = meta.clone().ok_or_else(|| anyhow::anyhow!("No track metadata for casting"))?;
+            cast.load(track, shared, at, generation).await?;
+            if report && self.is_logged_in() && reports_plays() && !self.is_offline_only() {
+                let this = self.clone();
+                let id = video_id.to_owned();
+                self.rt.spawn(async move {
+                    if let Ok(watch) = ytm::report_play(&this.api, &id).await { this.report_watchtime(&id, generation, watch).await; }
+                });
+            }
             return Ok(());
         }
 
@@ -1027,7 +1200,7 @@ impl Backend {
         let upgrade = meta.as_ref().filter(|track| eligible(track) && shared.info.is_none() && crate::downloads::path(video_id).is_none()).cloned();
         let automix_track = meta.filter(eligible);
         let this = self.clone();
-        let report = (report && self.is_logged_in() && reports_plays()).then(|| (self.clone(), video_id.to_owned()));
+        let report = (report && self.is_logged_in() && reports_plays() && !self.is_offline_only()).then(|| (self.clone(), video_id.to_owned()));
         let open = move || -> anyhow::Result<crate::audio::TrackDecoder> {
             let mut d = stream::decoder(shared.clone(), seek)?;
             if seek {
@@ -1065,10 +1238,10 @@ impl Backend {
                 }
             }
             Err(e) => match fallback {
-                Some((this, listed, report)) => {
+                Some((this, listed, report, from)) => {
                     log::warn!("{listed}'s song won't start ({e}); playing the music video");
                     let _ = tx.send(Resp::PlayingAs { generation, listed: listed.clone(), song: None });
-                    this.request(Req::Play { video_id: listed, generation, at, report, song_of: None, song: None, track: None });
+                    this.request(Req::Play { video_id: listed, generation, at, report, song_of: None, song: None, track: None, from: Some(from) });
                     wake();
                 }
                 None => {
@@ -1183,10 +1356,11 @@ impl Backend {
         }
     }
 
-    async fn look_up_song(&self, video: &Track, premium: bool) -> anyhow::Result<Option<Track>> {
-        if premium {
+    async fn look_up_song(&self, video: &Track, _premium: bool) -> anyhow::Result<Option<Track>> {
+        if self.api.account().is_some() {
             match ytm::paired_song(&self.api, &video.id).await {
-                Ok(found) => return Ok(found),
+                Ok(Some(found)) => return Ok(Some(found)),
+                Ok(None) => {},
                 Err(e) => log::debug!("song pair of {}: {e:#}; searching instead", video.id),
             }
         }
@@ -1198,6 +1372,7 @@ impl Backend {
         if let Some(shared) = tokio::task::spawn_blocking(move || crate::downloads::open(&id)).await? {
             return Ok(shared);
         }
+        anyhow::ensure!(!self.is_offline_only(), "Download this song before using Offline Only mode");
         let (source, s) = match self.resolve_youtube(video_id, false).await {
             Ok(stream) => stream,
             Err(error) => {
@@ -1682,6 +1857,21 @@ fn saved_playlist_visible(card: &Card) -> bool {
     card.target != Target::Playlist("SE".into()) || card.subtitle.split_whitespace().any(|w| w.parse::<u64>().is_ok_and(|n| n > 0))
 }
 
+fn allowed_during_offline(req: &Req) -> bool {
+    matches!(req, Req::Play { .. })
+}
+
+async fn apply_library_change(api: &ytmapi::Api, change: &model::PendingLibraryChange) -> anyhow::Result<()> {
+    use model::{LibraryMutation, LocalRating};
+    match &change.mutation {
+        LibraryMutation::Rate { track, rating: LocalRating::Like } => ytm::set_like(api, &track.id, true).await,
+        LibraryMutation::Rate { track, rating: LocalRating::Dislike } => ytm::dislike(api, &track.id).await,
+        LibraryMutation::Rate { track, rating: LocalRating::Clear } => ytm::set_like(api, &track.id, false).await,
+        LibraryMutation::SaveCollection { remote_id, saved, .. } => ytm::save_collection(api, remote_id, *saved).await,
+        LibraryMutation::FollowArtist { channel_id, followed, .. } => ytm::set_subscription(api, channel_id, *followed).await,
+    }
+}
+
 pub fn compact(n: u64) -> String {
     let (v, unit) = match n {
         0..1_000 => return n.to_string(),
@@ -1700,6 +1890,33 @@ pub fn art_url(t: &Track) -> Option<String> {
 #[cfg(test)]
 mod explore_tests {
     use super::*;
+
+    #[test]
+    fn offline_mode_allows_download_playback_but_blocks_network_requests() {
+        let play = Req::Play {
+            video_id: "downloaded".into(),
+            generation: 1,
+            at: std::time::Duration::ZERO,
+            report: false,
+            song_of: None,
+            song: None,
+            track: None,
+            from: None,
+        };
+        assert!(allowed_during_offline(&play));
+        assert!(!allowed_during_offline(&Req::Home(None)));
+        assert!(!allowed_during_offline(&Req::Search("query".into())));
+    }
+
+    #[test]
+    fn local_playlist_sync_preserves_remote_additions_and_avoids_retry_duplicates() {
+        let track = |id: &str| Track { id: id.into(), title: id.into(), artists: vec![], album: None, duration: None, thumbs: vec![], track_nr: None, plays: None, music_video: false, youtube_video: false };
+        let local = model::LocalPlaylist { tracks: vec![track("kept"), track("added")], base_tracks: vec!["kept".into(), "removed".into()], ..Default::default() };
+        let remote = Collection { id: "PLtest".into(), is_album: false, save_id: None, title: String::new(), subtitle: String::new(), artists: vec![], description: None, thumbs: vec![], tracks: vec![track("kept"), track("removed"), track("from-another-device")], set_ids: vec![Some("s1".into()), Some("s2".into()), Some("s3".into())], count: None, owned: true };
+        assert_eq!(playlist_delta(&local, &remote), (vec![("removed".into(), "s2".into())], vec!["added".into()]));
+        let retried = Collection { tracks: vec![track("kept"), track("added"), track("from-another-device")], set_ids: vec![None; 3], ..remote };
+        assert_eq!(playlist_delta(&local, &retried), (vec![], vec![]));
+    }
 
     fn card(title: &str, target: Target, artist_id: Option<&str>, subtitle: &str) -> Card {
         Card {

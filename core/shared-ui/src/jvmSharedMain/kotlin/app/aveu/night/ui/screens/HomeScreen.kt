@@ -141,6 +141,8 @@ fun HomeScreen(
      */
     topPicks: List<TopPick>? = null,
     topPicksLoading: Boolean = false,
+    topPicksLoadingMore: Boolean = false,
+    onLoadMoreTopPicks: (() -> Unit)? = null,
     /** The signed-in account's name, for the personal station's "Name's Station". */
     listenerName: String? = null,
     onTopPickClick: ((TopPick, String) -> Unit)? = null,
@@ -195,6 +197,8 @@ fun HomeScreen(
                             listenerName = listenerName,
                             onClick = onTopPickClick,
                             onLongPress = onTopPickLongPress,
+                            onLoadMore = onLoadMoreTopPicks,
+                            loadingMore = topPicksLoadingMore,
                         )
                     }
                     topPicks == null && topPicksLoading -> topPicksSkeleton()

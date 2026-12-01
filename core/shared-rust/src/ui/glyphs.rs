@@ -34,6 +34,8 @@ pub const SEARCH: Glyph = include_str!("../../assets/icon/glyphs/search.svg");
 pub const DOWNLOAD: Glyph = include_str!("../../assets/icon/glyphs/download.svg");
 pub const SETTINGS: Glyph = include_str!("../../assets/icon/glyphs/settings.svg");
 pub const PERSON_CIRCLE: Glyph = include_str!("../../assets/icon/glyphs/person_circle.svg");
+pub const PERSON: Glyph = include_str!("../../assets/icon/glyphs/person.svg");
+pub const AIRPLAY: Glyph = include_str!("../../assets/icon/glyphs/airplay.svg");
 pub const SPARKLES: Glyph = include_str!("../../assets/icon/glyphs/sparkles.svg");
 pub const HISTORY: Glyph = include_str!("../../assets/icon/glyphs/history.svg");
 pub const RADIO: Glyph = include_str!("../../assets/icon/glyphs/radio.svg");
@@ -66,20 +68,37 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 
 fn parse(svg: &str) -> Option<Shape> {
     let root = &svg[..svg.find('>')?];
-    let view: Vec<f32> = attr(root, "viewBox")?.split_whitespace().map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    let view: Vec<f32> = attr(root, "viewBox")?
+        .split_whitespace()
+        .map(|x| x.parse().ok())
+        .collect::<Option<_>>()?;
     let mut layers = Vec::new();
     for tag in svg.split("<path").skip(1) {
         let tag = &tag[..tag.find('>')?];
         layers.push(Layer {
             path: path(attr(tag, "d")?)?,
-            fill_rule: if attr(tag, "fill-rule") == Some("evenodd") { FillRule::EvenOdd } else { FillRule::Winding },
-            alpha: attr(tag, "fill-opacity").and_then(|a| a.parse().ok()).unwrap_or(1.0),
-            group: attr(tag, "data-group").and_then(|g| g.parse().ok()).unwrap_or(0),
+            fill_rule: if attr(tag, "fill-rule") == Some("evenodd") {
+                FillRule::EvenOdd
+            } else {
+                FillRule::Winding
+            },
+            alpha: attr(tag, "fill-opacity")
+                .and_then(|a| a.parse().ok())
+                .unwrap_or(1.0),
+            group: attr(tag, "data-group")
+                .and_then(|g| g.parse().ok())
+                .unwrap_or(0),
             erase: attr(tag, "data-erase").is_some(),
         });
     }
-    let groups = attr(root, "data-groups").and_then(|g| g.parse().ok()).unwrap_or(1);
-    Some(Shape { view: view.try_into().ok()?, groups, layers })
+    let groups = attr(root, "data-groups")
+        .and_then(|g| g.parse().ok())
+        .unwrap_or(1);
+    Some(Shape {
+        view: view.try_into().ok()?,
+        groups,
+        layers,
+    })
 }
 
 fn number(b: &[u8], i: &mut usize) -> Option<f32> {
@@ -160,22 +179,40 @@ fn shape(ui: &Ui, glyph: Glyph) -> Option<Arc<Shape>> {
 const EM: f32 = 2048.0;
 const LIFT_ROOM: f32 = 0.26;
 
-fn raster(shape: &Shape, w: u32, h: u32, k: f32, lift: impl Fn(u32) -> f32, alpha: impl Fn(usize) -> f32) -> Option<ColorImage> {
+fn raster(
+    shape: &Shape,
+    w: u32,
+    h: u32,
+    k: f32,
+    lift: impl Fn(u32) -> f32,
+    alpha: impl Fn(usize) -> f32,
+) -> Option<ColorImage> {
     let mut pix = Pixmap::new(w, h)?;
     let [vx, vy, vw, vh] = shape.view;
-    let ox = (w as f32 - vw * k) / 2.0 - vx * k;
-    let oy = (h as f32 - vh * k) / 2.0 - vy * k;
     for (i, l) in shape.layers.iter().enumerate() {
-        let mut paint = Paint { anti_alias: true, ..Default::default() };
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
         if l.erase {
             paint.blend_mode = BlendMode::Clear;
         } else {
-            paint.set_color_rgba8(255, 255, 255, ((l.alpha * alpha(i)).clamp(0.0, 1.0) * 255.0).round() as u8);
+            paint.set_color_rgba8(
+                255,
+                255,
+                255,
+                ((l.alpha * alpha(i)).clamp(0.0, 1.0) * 255.0).round() as u8,
+            );
         }
+        let ox = (w as f32 - vw * k) / 2.0 - vx * k;
+        let oy = (h as f32 - vh * k) / 2.0 - vy * k;
         let t = Transform::from_row(k, 0.0, 0.0, k, ox, oy - lift(l.group) * EM * k);
         pix.fill_path(&l.path, &paint, l.fill_rule, t, None);
     }
-    Some(ColorImage::from_rgba_premultiplied([w as usize, h as usize], pix.data()))
+    Some(ColorImage::from_rgba_premultiplied(
+        [w as usize, h as usize],
+        pix.data(),
+    ))
 }
 
 const OPTIONS: TextureOptions = TextureOptions {
@@ -185,23 +222,40 @@ const OPTIONS: TextureOptions = TextureOptions {
     mipmap_mode: None,
 };
 
-fn paint(ui: &Ui, rect: Rect, glyph: Glyph, tint: Color32, bounce: Option<(Id, f32)>) {
+fn paint(ui: &Ui, rect: Rect, glyph: Glyph, tint: Color32, motion: Option<(Id, f32)>) {
     if tint.a() == 0 {
         return;
     }
-    let Some(shape) = shape(ui, glyph) else { return };
+    let Some(shape) = shape(ui, glyph) else {
+        return;
+    };
     let ppp = ui.ctx().pixels_per_point();
     let [_, _, vw, vh] = shape.view;
     let k = (rect.width() / vw).min(rect.height() / vh) * ppp;
-    let pad = if bounce.is_some() { (LIFT_ROOM * EM * k).ceil() } else { 0.0 };
-    let (w, h) = ((vw * k).ceil() as u32, (vh * k).ceil() as u32 + 2 * pad as u32);
-    let key = bounce.map_or_else(|| Id::unique(("aveu-glyph", glyph.as_ptr(), w, h)), |(id, _)| id.with("aveu-glyph-bounce-tex"));
+    let pad = if motion.is_some() {
+        (LIFT_ROOM * EM * k).ceil()
+    } else {
+        0.0
+    };
+    let (w, h) = (
+        (vw * k).ceil() as u32,
+        (vh * k).ceil() as u32 + 2 * pad as u32,
+    );
+    let key = motion.map_or_else(
+        || Id::unique(("aveu-glyph", glyph.as_ptr(), w, h)),
+        |(id, _)| id.with("aveu-glyph-bounce-tex"),
+    );
     let cached = ui.ctx().data(|d| d.get_temp::<TextureHandle>(key));
-    let tex = match (cached, bounce) {
+    let tex = match (cached, motion) {
         (Some(t), None) => t,
-        (cached, bounce) => {
-            let lift = |g| bounce.map_or(0.0, |(_, t)| bounce_lift(t, g, shape.groups));
-            let Some(img) = raster(&shape, w.max(1), h.max(1), k, lift, |_| 1.0) else { return };
+        (cached, motion) => {
+            let lift = |g| match motion {
+                Some((_, t)) => bounce_lift(t, g, shape.groups),
+                _ => 0.0,
+            };
+            let Some(img) = raster(&shape, w.max(1), h.max(1), k, lift, |_| 1.0) else {
+                return;
+            };
             match cached {
                 Some(mut t) => {
                     t.set(img, OPTIONS);
@@ -218,11 +272,22 @@ fn paint(ui: &Ui, rect: Rect, glyph: Glyph, tint: Color32, bounce: Option<(Id, f
     let size = vec2(w as f32, h as f32) / ppp;
     let min = ((rect.center() - size / 2.0) * ppp).round() / ppp;
     let dst = Rect::from_min_size(min, size);
-    ui.painter().image(tex.id(), dst, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+    ui.painter().image(
+        tex.id(),
+        dst,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        tint,
+    );
 }
 
 pub fn draw(ui: &Ui, center: Pos2, size: f32, glyph: Glyph, tint: Color32) {
-    paint(ui, Rect::from_center_size(center, vec2(size, size)), glyph, tint, None);
+    paint(
+        ui,
+        Rect::from_center_size(center, vec2(size, size)),
+        glyph,
+        tint,
+        None,
+    );
 }
 
 pub fn draw_in(ui: &Ui, rect: Rect, glyph: Glyph, tint: Color32) {
@@ -230,17 +295,52 @@ pub fn draw_in(ui: &Ui, rect: Rect, glyph: Glyph, tint: Color32) {
 }
 
 pub fn draw_bouncing(ui: &Ui, center: Pos2, size: f32, glyph: Glyph, tint: Color32, id: Id) {
-    let start = ui.ctx().data(|d| d.get_temp::<f64>(id.with("aveu-glyph-bounce")));
-    let t = start.map(|s| (ui.input(|i| i.time) - s) as f32).filter(|t| (0.0..BOUNCE_SECS).contains(t));
+    if crate::theme::speed() == 0.0 {
+        draw(ui, center, size, glyph, tint);
+        return;
+    }
+    let start = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id.with("aveu-glyph-bounce")));
+    let t = start
+        .map(|s| (ui.input(|i| i.time) - s) as f32)
+        .filter(|t| (0.0..BOUNCE_SECS).contains(t));
     if t.is_some() {
         ui.ctx().request_repaint();
     }
-    paint(ui, Rect::from_center_size(center, vec2(size, size)), glyph, tint, t.map(|t| (id, t)));
+    paint(
+        ui,
+        Rect::from_center_size(center, vec2(size, size)),
+        glyph,
+        tint,
+        t.map(|t| (id, t)),
+    );
 }
 
 pub fn bounce(ctx: &egui::Context, id: Id) {
+    if crate::theme::speed() == 0.0 {
+        return;
+    }
     let now = ctx.input(|i| i.time);
     ctx.data_mut(|d| d.insert_temp(id.with("aveu-glyph-bounce"), now));
+}
+
+pub fn enter_view(ctx: &egui::Context, id: Id, visible: bool, active: bool) {
+    let visible_key = id.with("aveu-glyph-visible");
+    let active_key = id.with("aveu-glyph-active");
+    let was_visible = ctx
+        .data(|d| d.get_temp::<bool>(visible_key))
+        .unwrap_or(false);
+    let was_active = ctx
+        .data(|d| d.get_temp::<bool>(active_key))
+        .unwrap_or(false);
+    if (visible && !was_visible) || (visible && active && !was_active) {
+        bounce(ctx, id);
+    }
+    ctx.data_mut(|d| {
+        d.insert_temp(visible_key, visible);
+        d.insert_temp(active_key, active);
+    });
 }
 
 const BOUNCE_UP: f32 = 0.21667;
@@ -259,7 +359,11 @@ fn ease([x1, y1, x2, y2]: [f32; 4], p: f32) -> f32 {
     for _ in 0..24 {
         let u = 1.0 - t;
         let bx = 3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t;
-        if bx < x { lo = t } else { hi = t }
+        if bx < x {
+            lo = t
+        } else {
+            hi = t
+        }
         t = (lo + hi) / 2.0;
     }
     let u = 1.0 - t;
@@ -304,14 +408,51 @@ mod tests {
     #[test]
     fn every_glyph_parses_and_draws() {
         let all = [
-            SHUFFLE, PREVIOUS, PLAY, PAUSE, NEXT, REPEAT, REPEAT_ONE, STAR, STAR_FILLED, LYRICS, LYRICS_OFF, QUEUE, VIDEO, MUSIC_NOTE, PODCAST,
-            MAXIMIZE_2, HOME, EXPLORE, LIBRARY, SEARCH, DOWNLOAD, SETTINGS, PERSON_CIRCLE, SPARKLES, MARK, SPOTIFY, DISCORD,
-            YOUTUBE_MUSIC, HISTORY, RADIO,
+            SHUFFLE,
+            PREVIOUS,
+            PLAY,
+            PAUSE,
+            NEXT,
+            REPEAT,
+            REPEAT_ONE,
+            STAR,
+            STAR_FILLED,
+            LYRICS,
+            LYRICS_OFF,
+            QUEUE,
+            VIDEO,
+            MUSIC_NOTE,
+            PODCAST,
+            MAXIMIZE_2,
+            HOME,
+            EXPLORE,
+            LIBRARY,
+            SEARCH,
+            DOWNLOAD,
+            SETTINGS,
+            PERSON_CIRCLE,
+            PERSON,
+            AIRPLAY,
+            SPARKLES,
+            MARK,
+            SPOTIFY,
+            DISCORD,
+            YOUTUBE_MUSIC,
+            HISTORY,
+            RADIO,
         ];
         for g in all.into_iter().chain(VOLUME) {
             let s = parse(g).unwrap_or_else(|| panic!("{}", &g[..80]));
             assert!(!s.layers.is_empty());
-            let img = raster(&s, 24, 24, 24.0 / s.view[2].max(s.view[3]), |_| 0.0, |_| 1.0).unwrap();
+            let img = raster(
+                &s,
+                24,
+                24,
+                24.0 / s.view[2].max(s.view[3]),
+                |_| 0.0,
+                |_| 1.0,
+            )
+            .unwrap();
             assert!(img.pixels.iter().any(|p| p.a() > 200), "{}", &g[..80]);
         }
     }
@@ -323,5 +464,30 @@ mod tests {
         assert!(bounce_lift(2.0 * BOUNCE_UP, 0, 1) < 0.0);
         assert!(bounce_lift(BOUNCE_SECS, 2, 3).abs() < 1e-4);
         assert!(bounce_lift(0.1, 2, 3) < bounce_lift(0.1, 0, 3));
+    }
+
+    #[test]
+    fn home_and_library_use_the_android_note_symbols() {
+        assert!(HOME.contains("data-symbol=\"music.note.house.fill\""));
+        assert!(LIBRARY.contains("data-symbol=\"music.note.square.stack.fill\""));
+    }
+
+    #[test]
+    fn navigation_keeps_the_android_layers_and_note_cutouts() {
+        let home = parse(HOME).unwrap();
+        assert_eq!((home.layers.len(), home.groups), (2, 2));
+        assert!(home.layers[1].erase);
+        assert_ne!(home.layers[0].group, home.layers[1].group);
+        let library = parse(LIBRARY).unwrap();
+        assert_eq!((library.layers.len(), library.groups), (6, 5));
+        assert!(library.layers.last().unwrap().erase);
+        for glyph in [HOME, LIBRARY, EXPLORE, RADIO, DOWNLOAD] {
+            let shape = parse(glyph).unwrap();
+            assert!(shape.groups > 1);
+            assert!(
+                bounce_lift(0.15, 0, shape.groups)
+                    > bounce_lift(0.15, shape.groups - 1, shape.groups)
+            );
+        }
     }
 }

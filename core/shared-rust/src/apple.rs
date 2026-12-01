@@ -13,6 +13,7 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 #[derive(Clone, Debug, Default)]
 pub struct Motion {
     pub square: Option<String>,
+    pub portrait: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -292,19 +293,12 @@ fn motion_urls(video: &Value) -> Motion {
             .map(str::to_owned)
     };
     let square = link("motionDetailSquare").or_else(|| link("motionSquareVideo1x1")).or_else(|| link("motionDetailRaw"));
-    Motion { square }
+    let portrait = link("motionDetailTall").or_else(|| link("motionTallVideo3x4"));
+    Motion { square, portrait }
 }
 
 fn album_id(hit: &Value) -> Option<String> {
-    let from_rel = hit
-        .get("relationships")?
-        .get("albums")?
-        .get("data")?
-        .as_array()?
-        .first()?
-        .get("id")?
-        .as_str()
-        .map(str::to_owned);
+    let from_rel = hit.pointer("/relationships/albums/data/0/id").and_then(Value::as_str).map(str::to_owned);
     if let Some(id) = from_rel.filter(|id| !id.starts_with("pl.")) {
         return Some(id);
     }
@@ -324,13 +318,16 @@ pub async fn song_motion(http: &reqwest::Client, title: &str, artist: &str, albu
     );
     let v = api(http, &q).await?;
     let hits = v.pointer("/results/songs/data")?.as_array()?;
+    log::debug!("apple: {} song candidates for canvas", hits.len());
     let (_, hit) = best(hits, title, artist, album, false)?;
+    log::debug!("apple: matched canvas song {:?}, album {:?}", hit.pointer("/attributes/name"), hit.pointer("/attributes/albumName"));
     if let Some(m) = hit.pointer("/attributes/editorialVideo").map(motion_urls)
-        && m.square.is_some()
+        && (m.square.is_some() || m.portrait.is_some())
     {
         return Some(m);
     }
     let id = album_id(hit)?;
+    log::debug!("apple: checking motion artwork on album {id}");
     album_by_id(http, &id).await
 }
 
@@ -340,17 +337,18 @@ pub async fn album_motion(http: &reqwest::Client, album: &str, artist: &str) -> 
     let v = api(http, &q).await?;
     let hits = v.pointer("/results/albums/data")?.as_array()?;
     let (_, hit) = best(hits, album, artist, Some(album), true)?;
-    hit.pointer("/attributes/editorialVideo").map(motion_urls).filter(|m| m.square.is_some())
+    hit.pointer("/attributes/editorialVideo").map(motion_urls).filter(|m| m.square.is_some() || m.portrait.is_some())
 }
 
 async fn album_by_id(http: &reqwest::Client, id: &str) -> Option<Motion> {
     let v = api(http, &format!("albums/{id}?extend=editorialVideo")).await?;
     let album = v.get("data")?.as_array()?.first()?;
     let name = album.pointer("/attributes/name")?.as_str()?;
+    log::debug!("apple: album motion fields {:?}", album.pointer("/attributes/editorialVideo").and_then(Value::as_object).map(|fields| fields.keys().collect::<Vec<_>>()));
     if is_compilation(name) {
         return None;
     }
-    album.pointer("/attributes/editorialVideo").map(motion_urls).filter(|m| m.square.is_some())
+    album.pointer("/attributes/editorialVideo").map(motion_urls).filter(|m| m.square.is_some() || m.portrait.is_some())
 }
 
 pub async fn artist(http: &reqwest::Client, name: &str) -> Option<Artwork> {
@@ -481,6 +479,15 @@ fn resolve(base: &str, uri: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn song_canvas_uses_the_album_url_when_search_omits_relationships() {
+        let song = serde_json::json!({"attributes":{"url":"https://music.apple.com/us/album/midnights/1649434004?i=1649434288"}});
+        assert_eq!(album_id(&song).as_deref(), Some("1649434004"));
+        let song = serde_json::json!({"relationships":{"albums":{"data":[{"id":"pl.not-an-album"}]}},"attributes":{"url":"https://music.apple.com/us/album/midnights/1649434004?i=1649434288"}});
+        assert_eq!(album_id(&song).as_deref(), Some("1649434004"));
+        assert!(album_id(&serde_json::json!({"attributes":{"url":"https://music.apple.com/us/song/123"}})).is_none());
+    }
 
     #[test]
     fn the_first_of_two_profiles_with_one_name_is_the_artist() {

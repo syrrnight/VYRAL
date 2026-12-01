@@ -1,7 +1,7 @@
 package app.aveu.night.data.scrobbling
 
+import app.aveu.night.data.Http
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.FormDataContent
@@ -63,7 +63,7 @@ object LastFM {
         }
 
     private val client by lazy {
-        HttpClient(OkHttp) {
+        Http.createClient {
             install(ContentNegotiation) {
                 json(json)
             }

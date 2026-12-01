@@ -142,8 +142,26 @@ impl Shared {
         self.inner.lock().unwrap().blocks.iter().all(Option::is_some)
     }
 
-    pub async fn finished(&self) {
-        let _ = self.done.subscribe().wait_for(|d| *d).await;
+    /// Bytes already available ahead of the decoder's current block.
+    ///
+    /// Prefetch uses this as a bandwidth-safety gate: the small head of the
+    /// next track can start once the current one has enough runway, instead of
+    /// waiting for the entire current download to finish.
+    pub fn buffered_ahead_bytes(&self) -> u64 {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .blocks
+            .iter()
+            .skip(inner.want)
+            .take_while(|block| block.is_some())
+            .filter_map(|block| block.as_ref())
+            .map(|block| block.len() as u64)
+            .sum()
+    }
+
+    /// Whether every block has been fetched at least once, including windowed streams.
+    pub fn download_finished(&self) -> bool {
+        *self.done.borrow()
     }
 
     pub fn error(&self) -> Option<String> {
@@ -613,5 +631,23 @@ impl rodio::Source for PcmSource {
         let byte = frame * self.channels as u64 * 2;
         self.reader.seek(SeekFrom::Start(byte)).map_err(|e| rodio::source::SeekError::Other(std::sync::Arc::new(e)))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffered_ahead_counts_only_contiguous_blocks_from_the_read_position() {
+        let shared = Shared::new(3 * BLOCK, 0, None, Format::Opus, None, false);
+        let block = Bytes::from(vec![0; BLOCK as usize]);
+        shared.put(0, block.clone());
+        shared.put(2, block.clone());
+        assert_eq!(shared.buffered_ahead_bytes(), BLOCK);
+
+        shared.inner.lock().unwrap().want = 1;
+        shared.put(1, block);
+        assert_eq!(shared.buffered_ahead_bytes(), 2 * BLOCK);
     }
 }

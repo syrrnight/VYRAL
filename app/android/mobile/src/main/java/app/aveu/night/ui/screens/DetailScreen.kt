@@ -161,6 +161,7 @@ import app.aveu.night.data.model.durationMillis
 import app.aveu.night.data.model.playingRowMatcher
 import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.ui.components.DownloadedBadge
+import app.aveu.night.ui.components.ListScrollbar
 import app.aveu.night.ui.components.ExplicitSongTitle
 import app.aveu.night.ui.components.LIBRARY_GRID_SPACING
 import app.aveu.night.ui.components.MessageState
@@ -498,6 +499,7 @@ fun DetailScreen(
     val meteredConnection by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val canPlayCanvas = canvasEnabled && (meteredConnection != true || canvasOverCellular)
     val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
+    val showListScrollbar by AppSettings.showListScrollbar.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by AppSettings.effectivePrioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
     // The credit line the header shows is the artist as far as the catalogue
@@ -907,6 +909,16 @@ fun DetailScreen(
             }
             if (isArtist) aboutItem()
         }
+
+                if (showListScrollbar && !isArtist && reorder == null) {
+                    ListScrollbar(
+                        state = listState,
+                        color = palette.onBackground,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(top = topBarContentPadding(), bottom = contentPadding.calculateBottomPadding()),
+                    )
+                }
 
                 if (folder != null && folderState != null && folderState.selecting) {
                     LocalFolderSelectionBar(

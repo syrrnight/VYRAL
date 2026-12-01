@@ -9,12 +9,18 @@ use super::{App, shuffle};
 
 impl App {
     pub(super) fn load_list(&mut self, id: &str, album: bool, changed: bool) {
+        if !album && self.load_local_playlist(id) {
+            return;
+        }
         if let Some(s) = self.lists.load(id, album, changed) {
             self.start_load(s);
         }
     }
 
     pub(super) fn visit_list(&mut self, id: &str, album: bool) {
+        if !album && self.load_local_playlist(id) {
+            return;
+        }
         if let Some(s) = self.lists.visit(id, album, std::time::Instant::now()) {
             self.start_load(s);
         }
@@ -22,8 +28,15 @@ impl App {
 
     fn start_load(&self, s: Start) {
         self.backend.request(match s.album {
-            true => Req::Album { id: s.id, load: s.load },
-            false => Req::Playlist { id: s.id, load: s.load, stream: s.stream },
+            true => Req::Album {
+                id: s.id,
+                load: s.load,
+            },
+            false => Req::Playlist {
+                id: s.id,
+                load: s.load,
+                stream: s.stream,
+            },
         });
     }
 
@@ -42,7 +55,11 @@ impl App {
     }
 
     pub(super) fn set_liked(&mut self, tracks: &[Track], like: bool) {
-        log::debug!("like={like}: {} songs, e.g. {:?}", tracks.len(), tracks.iter().take(3).map(|t| &t.id).collect::<Vec<_>>());
+        log::debug!(
+            "like={like}: {} songs, e.g. {:?}",
+            tracks.len(),
+            tracks.iter().take(3).map(|t| &t.id).collect::<Vec<_>>()
+        );
         for t in tracks {
             if like {
                 self.liked.insert(t.id.clone());
@@ -54,13 +71,24 @@ impl App {
     }
 
     pub(super) fn play_opened(&mut self, id: String, shuffled: bool) {
-        let Some(o) = self.opened(&id).filter(|o| !o.c.tracks.is_empty()) else { return };
+        let Some(o) = self.opened(&id).filter(|o| !o.c.tracks.is_empty()) else {
+            return;
+        };
         let mut tracks = o.c.tracks.clone();
         if shuffled {
             shuffle(&mut tracks);
         }
-        let fill = self.receiving(&id).then(|| QueueFill { id: id.clone(), load: o.load, shuffled, ran_out: false });
-        self.queue_source = Some(if o.c.is_album { Target::Album(id) } else { Target::Playlist(id) });
+        let fill = self.receiving(&id).then(|| QueueFill {
+            id: id.clone(),
+            load: o.load,
+            shuffled,
+            ran_out: false,
+        });
+        self.queue_source = Some(if o.c.is_album {
+            Target::Album(id)
+        } else {
+            Target::Playlist(id)
+        });
         self.play_list_filling(tracks, 0, fill);
     }
 
@@ -73,15 +101,24 @@ impl App {
         let id = c.id.clone();
         let keep = self.keep_lists();
         let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
-        let Some(arrival) = self.lists.arrived(load, c, more, &keep) else { return };
+        let Some(arrival) = self.lists.arrived(load, c, more, &keep) else {
+            return;
+        };
         if self.page_list() == Some(id.as_str()) {
             self.loading = false;
         }
         if id == LIKED_MUSIC
             && let Some(o) = self.lists.get(LIKED_MUSIC)
         {
-            self.liked = o.c.tracks.iter().map(|t| t.id.clone()).collect();
-            log::debug!("hearts: {} liked (from Liked Music's first page or whole copy)", self.liked.len());
+            let remote = o.c.tracks.iter().map(|t| t.id.clone()).collect();
+            let (account, profile) = self.library_scope();
+            self.liked =
+                self.local_library
+                    .liked_ids(&remote, account.as_deref(), profile.as_deref());
+            log::debug!(
+                "hearts: {} liked (from Liked Music's first page or whole copy)",
+                self.liked.len()
+            );
         }
         if let Arrival::Done(done) = arrival {
             self.load_done(&id, done);
@@ -97,14 +134,27 @@ impl App {
         }
     }
 
-    pub(super) fn collection_more(&mut self, id: String, load: u64, tracks: Vec<Track>, set_ids: Vec<Option<String>>, more: bool) {
+    pub(super) fn collection_more(
+        &mut self,
+        id: String,
+        load: u64,
+        tracks: Vec<Track>,
+        set_ids: Vec<Option<String>>,
+        more: bool,
+    ) {
         let keep = self.keep_lists();
         let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
-        let Some(page) = self.lists.page(&id, load, tracks, set_ids, more, &keep) else { return };
+        let Some(page) = self.lists.page(&id, load, tracks, set_ids, more, &keep) else {
+            return;
+        };
         if id == LIKED_MUSIC {
             if page.kept {
                 self.liked.extend(page.tracks.iter().map(|t| t.id.clone()));
             }
+            let (account, profile) = self.library_scope();
+            self.liked =
+                self.local_library
+                    .liked_ids(&self.liked, account.as_deref(), profile.as_deref());
             log::debug!("hearts: {} liked", self.liked.len());
         }
         self.fill_queue(&id, load, page.tracks, more);
@@ -129,17 +179,23 @@ impl App {
         }
     }
 
-    fn keep_lists(&self) -> Vec<String> {
+    pub(super) fn keep_lists(&self) -> Vec<String> {
         let playing = match &self.queue_source {
             Some(Target::Album(id) | Target::Playlist(id)) => Some(id.clone()),
             _ => None,
         };
-        self.page_list().map(str::to_owned).into_iter().chain(playing).collect()
+        self.page_list()
+            .map(str::to_owned)
+            .into_iter()
+            .chain(playing)
+            .collect()
     }
 
     fn fill_queue(&mut self, id: &str, load: u64, tracks: Vec<Track>, more: bool) {
         let playing_it = self.queue_source == Some(Target::Playlist(id.to_owned()));
-        let Some(filled) = self.queue.fill_from(id, load, tracks, more, playing_it) else { return };
+        let Some(filled) = self.queue.fill_from(id, load, tracks, more, playing_it) else {
+            return;
+        };
         if filled.ran_out {
             self.next();
         } else if filled.was_at_end && !self.buffering {
@@ -157,13 +213,17 @@ impl App {
         let mut ids = HashSet::new();
         if let Some(home) = &self.home {
             for shelf in &home.shelves {
-                if shelf.title != "Listen again" && shelf.title != "Quick picks" { continue; }
+                if shelf.title != "Listen again" && shelf.title != "Quick picks" {
+                    continue;
+                }
                 match &shelf.kind {
                     ShelfKind::Cards(cards) => {
                         for card in cards {
                             ids.extend(card.links.iter().filter_map(|link| link.id.clone()));
                             if let Target::Song(track) = &card.target {
-                                ids.extend(track.artists.iter().filter_map(|artist| artist.id.clone()));
+                                ids.extend(
+                                    track.artists.iter().filter_map(|artist| artist.id.clone()),
+                                );
                             }
                         }
                     }

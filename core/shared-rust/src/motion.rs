@@ -29,11 +29,12 @@ pub struct Motion {
     latest: Mutex<Option<Arc<Frame>>>,
     version: AtomicU64,
     stop: Arc<AtomicBool>,
+    paused: AtomicBool,
 }
 
 impl Motion {
     fn new() -> Self {
-        Self { latest: Mutex::new(None), version: AtomicU64::new(0), stop: Arc::new(AtomicBool::new(false)) }
+        Self { latest: Mutex::new(None), version: AtomicU64::new(0), stop: Arc::new(AtomicBool::new(false)), paused: AtomicBool::new(false) }
     }
 
     pub fn latest(&self) -> Option<(u64, Arc<Frame>)> {
@@ -45,12 +46,72 @@ impl Motion {
         self.stop.store(true, Ordering::Relaxed);
     }
 
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
     fn publish(&self, ctx: &egui::Context, w: usize, h: usize, rgba: Vec<u8>) {
         if let Ok(mut slot) = self.latest.lock() {
             *slot = Some(Arc::new(Frame { w, h, rgba }));
         }
         self.version.fetch_add(1, Ordering::Release);
         ctx.request_repaint();
+    }
+}
+
+struct LoopClock { start: Instant }
+
+impl LoopClock {
+    fn new() -> Self { Self { start: Instant::now() } }
+
+    fn wait_until(&mut self, motion: &Motion, due: Duration) -> bool {
+        loop {
+            if motion.stop.load(Ordering::Relaxed) { return false; }
+            if motion.paused.load(Ordering::Relaxed) {
+                let paused_at = Instant::now();
+                while motion.paused.load(Ordering::Relaxed) && !motion.stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                self.start += paused_at.elapsed();
+                continue;
+            }
+            let wait = due.saturating_sub(self.start.elapsed());
+            if wait.is_zero() { return true; }
+            std::thread::sleep(wait.min(Duration::from_millis(20)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    #[test]
+    fn decoder_dimensions_preserve_portrait_square_and_landscape_artwork() {
+        assert_eq!(frame_size(1080, 1920), Some((720, 1280)));
+        assert_eq!(frame_size(1920, 1080), Some((960, 540)));
+        assert_eq!(frame_size(1080, 1080), Some((960, 960)));
+        assert_eq!(frame_size(0, 1080), None);
+        assert_eq!(frame_size(u32::MAX, u32::MAX), None);
+    }
+    #[test]
+    fn a_paused_canvas_waits_and_stop_interrupts_it() {
+        let motion = Arc::new(Motion::new());
+        motion.set_paused(true);
+        let (ready, started) = std::sync::mpsc::channel();
+        let (done, finished) = std::sync::mpsc::channel();
+        let worker = motion.clone();
+        let thread = std::thread::spawn(move || {
+            ready.send(()).unwrap();
+            done.send(LoopClock::new().wait_until(&worker, Duration::ZERO)).unwrap();
+        });
+        started.recv().unwrap();
+        assert!(finished.recv_timeout(Duration::from_millis(50)).is_err());
+        motion.set_paused(false);
+        assert!(finished.recv_timeout(Duration::from_secs(2)).unwrap());
+        thread.join().unwrap();
+        motion.set_paused(true);
+        motion.stop();
+        assert!(!LoopClock::new().wait_until(&motion, Duration::ZERO));
     }
 }
 
@@ -61,17 +122,17 @@ impl Drop for Motion {
 }
 
 pub fn supported() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         ffmpeg().is_some()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         cfg!(windows)
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn ffmpeg() -> Option<&'static std::path::Path> {
     static EXE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     EXE.get_or_init(|| {
@@ -130,17 +191,19 @@ fn fetch(master: &str, max_width: u32) -> Option<PathBuf> {
         if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > 1024 {
             return Some(path);
         }
-        let bytes = http
+        let mut response = http
             .get(&file)
             .timeout(Duration::from_secs(30))
             .send()
             .await
             .ok()?
             .error_for_status()
-            .ok()?
-            .bytes()
-            .await
             .ok()?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if bytes.len() + chunk.len() > 128 * 1024 * 1024 { return None; }
+            bytes.extend_from_slice(&chunk);
+        }
         let tmp = path.with_extension("part");
         std::fs::write(&tmp, &bytes).ok()?;
         std::fs::rename(&tmp, &path).ok()?;
@@ -164,7 +227,7 @@ fn decode(motion: &Arc<Motion>, path: &std::path::Path, ctx: &egui::Context, clo
         let mut wide: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
         wide.push(0);
         let url = windows::core::PCWSTR(wide.as_ptr());
-        for _ in 0..100 {
+        loop {
             if motion.stop.load(Ordering::Relaxed) || !play_once(motion, ctx, url, clock) {
                 break;
             }
@@ -199,7 +262,7 @@ unsafe fn play_once(motion: &Motion, ctx: &egui::Context, url: windows::core::PC
         }
         let stride = current.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|s| s as i32).unwrap_or(-(w as i32 * 4));
         let row = w * 4;
-        let start = Instant::now();
+        let mut loop_clock = LoopClock::new();
         let mut base: Option<i64> = None;
         let mut seeked: Option<i64> = None;
         if let Some(clock) = clock {
@@ -252,10 +315,7 @@ unsafe fn play_once(motion: &Motion, ctx: &egui::Context, url: windows::core::PC
                 None => {
                     let base = *base.get_or_insert(ts);
                     let due = Duration::from_micros(((ts - base).max(0) / 10) as u64);
-                    let elapsed = start.elapsed();
-                    if due > elapsed {
-                        std::thread::sleep(due - elapsed);
-                    }
+                    if !loop_clock.wait_until(motion, due) { return Ok(false); }
                 }
             }
             let buffer = sample.ConvertToContiguousBuffer()?;
@@ -363,42 +423,54 @@ unsafe fn seek(reader: &windows::Win32::Media::MediaFoundation::IMFSourceReader,
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn decode(motion: &Arc<Motion>, path: &std::path::Path, ctx: &egui::Context, clock: Option<&crate::audio::AudioStatus>) {
     use std::io::Read;
     use std::process::{Command, Stdio};
 
     let Some(executable) = ffmpeg() else { return };
-    const WIDTH: usize = 960;
-    const HEIGHT: usize = 540;
+    let dimensions = Command::new(executable.with_file_name("ffprobe"))
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json"])
+        .arg(path).stdin(Stdio::null()).output().ok()
+        .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+        .and_then(|value| Some((value.pointer("/streams/0/width")?.as_u64()? as u32, value.pointer("/streams/0/height")?.as_u64()? as u32)))
+        .and_then(|(width, height)| frame_size(width, height));
+    let (width, height) = dimensions.unwrap_or((960, 540));
     const FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / 24);
     let stopped = || motion.stop.load(Ordering::Relaxed);
 
     while !stopped() {
         let start_at = clock.map_or(Duration::ZERO, |clock| clock.position_smooth());
-        let start = Instant::now();
+        let mut loop_clock = LoopClock::new();
         let mut command = Command::new(executable);
         command.args(["-loglevel", "error", "-nostdin", "-ss", &format!("{:.3}", start_at.as_secs_f64()), "-i"])
             .arg(path)
             .args(["-map", "0:v:0", "-an", "-sn", "-vf",
-                "fps=24,scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=960:540:(ow-iw)/2:(oh-ih)/2",
+                &format!("fps=24,scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"),
                 "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         let Ok(mut decoder) = command.spawn() else { return };
         let mut output = decoder.stdout.take().expect("video decoder has piped output");
-        let mut frame = vec![0; WIDTH * HEIGHT * 4];
+        let mut frame = vec![0; width * height * 4];
         let mut at = start_at;
         let mut published = false;
         let mut seek = false;
         while !stopped() && output.read_exact(&mut frame).is_ok() {
-            let mut current = clock.map_or_else(|| start.elapsed(), |clock| clock.position_smooth());
+            if clock.is_none() {
+                if !loop_clock.wait_until(motion, at) { break; }
+                motion.publish(ctx, width, height, frame.clone());
+                published = true;
+                at += FRAME_TIME;
+                continue;
+            }
+            let mut current = clock.map_or(Duration::ZERO, |clock| clock.position_smooth());
             if clock.is_some() && (current > at + Duration::from_millis(750) || at > current + Duration::from_secs(1)) {
                 seek = true;
                 break;
             }
             while !stopped() && current < at {
                 std::thread::sleep((at - current).min(Duration::from_millis(20)));
-                current = clock.map_or_else(|| start.elapsed(), |clock| clock.position_smooth());
+                current = clock.map_or(Duration::ZERO, |clock| clock.position_smooth());
                 if clock.is_some() && at > current + Duration::from_secs(1) {
                     seek = true;
                     break;
@@ -407,7 +479,7 @@ fn decode(motion: &Arc<Motion>, path: &std::path::Path, ctx: &egui::Context, clo
             if seek || stopped() {
                 break;
             }
-            motion.publish(ctx, WIDTH, HEIGHT, frame.clone());
+            motion.publish(ctx, width, height, frame.clone());
             published = true;
             at += FRAME_TIME;
         }
@@ -425,7 +497,15 @@ fn decode(motion: &Arc<Motion>, path: &std::path::Path, ctx: &egui::Context, clo
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+fn frame_size(width: u32, height: u32) -> Option<(usize, usize)> {
+    if width == 0 || height == 0 || width > 16384 || height > 16384 { return None; }
+    let scale = (960.0 / width as f32).min(1280.0 / height as f32).min(1.0);
+    let even = |size: u32| (((size as f32 * scale) as usize / 2) * 2).max(2);
+    Some((even(width), even(height)))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn decode(_motion: &Arc<Motion>, _path: &std::path::Path, _ctx: &egui::Context, _clock: Option<&crate::audio::AudioStatus>) {}
 
 #[cfg(windows)]

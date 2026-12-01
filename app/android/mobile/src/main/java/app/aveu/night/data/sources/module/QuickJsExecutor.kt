@@ -124,6 +124,8 @@ internal object QuickJsExecutor {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .dispatcher(app.aveu.night.data.Http.okHttpDispatcher)
+            .addInterceptor(app.aveu.night.data.Http.offlineOnlyInterceptor)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()

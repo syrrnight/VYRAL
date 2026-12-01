@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">Bilah gulir</string>
+    <string name="list_scrollbar_subtitle">Seret tepi layar untuk berpindah cepat dalam playlist, album, dan unduhan.</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">Sedang diputar</string>
     <string name="download_channel_name">Unduhan</string>
@@ -103,6 +105,7 @@
     <string name="update_available">Pembaruan tersedia: v%1$s</string>
     <string name="software_update">Pembaruan Perangkat Lunak</string>
     <string name="update_available_body">aveu %1$s tersedia untuk diunduh.</string>
+    <string name="update_signing_key_mismatch">Pembaruan ini ditandatangani dengan kunci penerbit yang berbeda dan tidak dapat menggantikan instalasi ini.</string>
     <string name="update_downloading_body">Mengunduh aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s siap dipasang.</string>
     <string name="update_failed_body">Gagal mengunduh aveu %1$s.</string>

@@ -62,46 +62,85 @@ impl Prefs {
                 .iter()
                 .rev()
                 .find_map(|prev| order.iter().position(|(q, _)| q == prev).map(|i| i + 1))
-                .or_else(|| Provider::ALL[di + 1..].iter().find_map(|next| order.iter().position(|(q, _)| q == next)))
+                .or_else(|| {
+                    Provider::ALL[di + 1..]
+                        .iter()
+                        .find_map(|next| order.iter().position(|(q, _)| q == next))
+                })
                 .unwrap_or(order.len());
             order.insert(at, (*p, true));
         }
         let num = |k: &str| get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         Self {
             order,
-            target: get("lyric_lang").filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into()),
+            target: get("lyric_lang")
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| "en".into()),
             global_offset: num("lyric_offset"),
             word_trim: num("lyric_trim_word"),
             line_trim: num("lyric_trim_line"),
-            text_scale: get("lyric_scale").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).clamp(TEXT_SCALE.0, TEXT_SCALE.1),
-            song_offsets: get("lyric_song_offsets").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+            text_scale: get("lyric_scale")
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(1.0)
+                .clamp(TEXT_SCALE.0, TEXT_SCALE.1),
+            song_offsets: get("lyric_song_offsets")
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
             pins: get("lyric_pins")
                 .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
-                .map(|m| m.into_iter().filter_map(|(k, v)| Provider::from_key(&v).map(|p| (k, p))).collect())
+                .map(|m| {
+                    m.into_iter()
+                        .filter_map(|(k, v)| Provider::from_key(&v).map(|p| (k, p)))
+                        .collect()
+                })
                 .unwrap_or_default(),
         }
     }
 
     pub fn save(&self, storage: &mut dyn eframe::Storage) {
-        let order: Vec<String> = self.order.iter().map(|(p, on)| if *on { p.key().to_owned() } else { format!("d_{}", p.key()) }).collect();
+        let order: Vec<String> = self
+            .order
+            .iter()
+            .map(|(p, on)| {
+                if *on {
+                    p.key().to_owned()
+                } else {
+                    format!("d_{}", p.key())
+                }
+            })
+            .collect();
         storage.set_string("lyric_providers", order.join(","));
         storage.set_string("lyric_lang", self.target.clone());
         storage.set_string("lyric_offset", format!("{:.1}", self.global_offset));
         storage.set_string("lyric_trim_word", format!("{:.1}", self.word_trim));
         storage.set_string("lyric_trim_line", format!("{:.1}", self.line_trim));
         storage.set_string("lyric_scale", format!("{:.2}", self.text_scale));
-        storage.set_string("lyric_song_offsets", serde_json::to_string(&self.song_offsets).unwrap_or_default());
+        storage.set_string(
+            "lyric_song_offsets",
+            serde_json::to_string(&self.song_offsets).unwrap_or_default(),
+        );
         let pins: HashMap<&String, &str> = self.pins.iter().map(|(k, p)| (k, p.key())).collect();
-        storage.set_string("lyric_pins", serde_json::to_string(&pins).unwrap_or_default());
+        storage.set_string(
+            "lyric_pins",
+            serde_json::to_string(&pins).unwrap_or_default(),
+        );
     }
 
     pub fn available(&self, set: &LyricsSet) -> Vec<Provider> {
-        self.order.iter().filter(|(p, on)| *on && set.get(*p).is_some_and(usable)).map(|(p, _)| *p).collect()
+        self.order
+            .iter()
+            .filter(|(p, on)| *on && set.get(*p).is_some_and(usable))
+            .map(|(p, _)| *p)
+            .collect()
     }
 
     pub fn choose(&self, video_id: &str, set: &LyricsSet) -> Option<Provider> {
         let available = self.available(set);
-        self.pins.get(video_id).filter(|p| available.contains(p)).copied().or_else(|| finest(&available))
+        self.pins
+            .get(video_id)
+            .filter(|p| available.contains(p))
+            .copied()
+            .or_else(|| finest(&available))
     }
 
     pub fn pick(&mut self, video_id: &str, set: &LyricsSet, p: Provider) {
@@ -113,7 +152,10 @@ impl Prefs {
     }
 
     pub fn song_offset(&self, video_id: &str, source: Provider) -> f32 {
-        self.song_offsets.get(&format!("{video_id}|{}", source.key())).copied().unwrap_or(0.0)
+        self.song_offsets
+            .get(&format!("{video_id}|{}", source.key()))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     pub fn set_song_offset(&mut self, video_id: &str, source: Provider, v: f32) {
@@ -127,7 +169,13 @@ impl Prefs {
     }
 
     pub fn offset(&self, video_id: &str, source: Provider, richsync: bool) -> f64 {
-        (self.global_offset + self.song_offset(video_id, source) + if richsync { self.word_trim } else { self.line_trim }) as f64
+        (self.global_offset
+            + self.song_offset(video_id, source)
+            + if richsync {
+                self.word_trim
+            } else {
+                self.line_trim
+            }) as f64
     }
 }
 
@@ -136,15 +184,26 @@ fn finest(available: &[Provider]) -> Option<Provider> {
 }
 
 pub fn usable(l: &Lyrics) -> bool {
-    l.lines.iter().any(|x| !x.instrumental && !x.text.trim().is_empty())
+    l.lines
+        .iter()
+        .any(|x| !x.instrumental && !x.text.trim().is_empty())
 }
 
 pub fn shipped_translation<'a>(l: &'a Line, target: &str) -> Option<&'a str> {
-    let base = |s: &str| s.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
+    let base = |s: &str| {
+        s.split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
     l.translations
         .iter()
         .find(|(lang, _)| lang.eq_ignore_ascii_case(target))
-        .or_else(|| l.translations.iter().find(|(lang, _)| base(lang) == base(target)))
+        .or_else(|| {
+            l.translations
+                .iter()
+                .find(|(lang, _)| base(lang) == base(target))
+        })
         .map(|(_, t)| t.as_str())
 }
 
@@ -182,15 +241,23 @@ mod tests {
     #[test]
     fn finest_timing_wins_and_order_breaks_ties() {
         use Provider::*;
-        assert_eq!(finest(&[LrclibSynced, MusixmatchRich, UnisonRich]), Some(UnisonRich));
-        assert_eq!(finest(&[LrclibSynced, LrcredRich, MusixmatchRich]), Some(LrcredRich));
+        assert_eq!(
+            finest(&[LrclibSynced, MusixmatchRich, UnisonRich]),
+            Some(UnisonRich)
+        );
+        assert_eq!(
+            finest(&[LrclibSynced, LrcredRich, MusixmatchRich]),
+            Some(LrcredRich)
+        );
         assert_eq!(finest(&[LrclibPlain, LrclibSynced]), Some(LrclibSynced));
         assert_eq!(finest(&[]), None);
     }
 
     #[test]
     fn stored_order_merges_new_sources_and_keeps_disabled() {
-        let get = |k: &str| (k == "lyric_providers").then(|| "lrclib-synced,d_bLyrics-richsynced".to_owned());
+        let get = |k: &str| {
+            (k == "lyric_providers").then(|| "lrclib-synced,d_bLyrics-richsynced".to_owned())
+        };
         let p = Prefs::load(&get);
         assert_eq!(p.order.len(), Provider::ALL.len());
         let i = |q: Provider| p.order.iter().position(|(x, _)| *x == q).unwrap();
@@ -200,8 +267,24 @@ mod tests {
 
     fn set(of: &[Provider]) -> LyricsSet {
         use crate::lyrics::Sync;
-        let line = Line { start: 1000, dur: 1000, text: "la".into(), ..Default::default() };
-        LyricsSet { sources: of.iter().map(|p| Lyrics { lines: vec![line.clone()], sync: Sync::Line, provider: *p, language: None, songwriters: vec![] }).collect() }
+        let line = Line {
+            start: 1000,
+            dur: 1000,
+            text: "la".into(),
+            ..Default::default()
+        };
+        LyricsSet {
+            sources: of
+                .iter()
+                .map(|p| Lyrics {
+                    lines: vec![line.clone()],
+                    sync: Sync::Line,
+                    provider: *p,
+                    language: None,
+                    songwriters: vec![],
+                })
+                .collect(),
+        }
     }
 
     #[test]
@@ -210,7 +293,11 @@ mod tests {
         let s = set(&[Provider::MusixmatchRich, Provider::LrclibSynced]);
         assert_eq!(p.choose("v", &s), Some(Provider::MusixmatchRich));
         let mut p2 = Prefs::load(&|_| None);
-        p2.order.iter_mut().find(|(x, _)| *x == Provider::MusixmatchRich).unwrap().1 = false;
+        p2.order
+            .iter_mut()
+            .find(|(x, _)| *x == Provider::MusixmatchRich)
+            .unwrap()
+            .1 = false;
         assert_eq!(p2.choose("v", &s), Some(Provider::LrclibSynced));
         let mut s2 = set(&[Provider::BLyricsRich, Provider::LrclibSynced]);
         s2.sources[0].lines[0].instrumental = true;
@@ -221,7 +308,11 @@ mod tests {
     #[test]
     fn a_pick_wins_while_it_has_lyrics() {
         let mut p = Prefs::load(&|_| None);
-        let s = set(&[Provider::BLyricsRich, Provider::LrclibSynced, Provider::MusixmatchSynced]);
+        let s = set(&[
+            Provider::BLyricsRich,
+            Provider::LrclibSynced,
+            Provider::MusixmatchSynced,
+        ]);
         p.pick("v", &s, Provider::MusixmatchSynced);
         assert_eq!(p.choose("v", &s), Some(Provider::MusixmatchSynced));
         p.pick("v", &s, Provider::BLyricsRich);
@@ -234,10 +325,20 @@ mod tests {
     #[test]
     fn counter_counts_the_shown_source() {
         let mut p = Prefs::load(&|_| None);
-        let s = set(&[Provider::BLyricsRich, Provider::PortatoRich, Provider::LrclibSynced]);
+        let s = set(&[
+            Provider::BLyricsRich,
+            Provider::PortatoRich,
+            Provider::LrclibSynced,
+        ]);
         let at = |p: &Prefs| {
             let a = p.available(&s);
-            (a.iter().position(|x| Some(*x) == p.choose("v", &s)).unwrap() + 1, a.len())
+            (
+                a.iter()
+                    .position(|x| Some(*x) == p.choose("v", &s))
+                    .unwrap()
+                    + 1,
+                a.len(),
+            )
         };
         assert_eq!(at(&p), (1, 3));
         p.pick("v", &s, Provider::PortatoRich);

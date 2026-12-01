@@ -123,7 +123,10 @@ jobs:
             done
           done
           cp "artifacts/release-desktop-windows-x86_64/aveu-portable-$VERSION.zip" release/
+          cp "artifacts/release-desktop-windows-x86_64/aveu-setup-$VERSION.msi" release/
+          cp "artifacts/release-desktop-linux-x86_64/aveu-$VERSION-linux-x86_64.tar.gz" release/
           cp "artifacts/release-desktop-linux-x86_64/aveu-portable-$VERSION-linux-x86_64.tar.gz" release/
+          cp "artifacts/release-desktop-macos-aarch64/aveu-setup-$VERSION-macos-aarch64.dmg" release/
           cp "artifacts/release-desktop-macos-aarch64/aveu-portable-$VERSION-macos-aarch64.zip" release/
           cp "artifacts/release-web/aveu-web-$VERSION.zip" release/
 
@@ -149,13 +152,13 @@ jobs:
           fi
 
           release_state="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,targetCommitish)"
-          jq -e --arg commit "$MERGE_COMMIT" '.isPrerelease and .targetCommitish == $commit and (.assets | length) == 14' <<< "$release_state"
+          jq -e --arg commit "$MERGE_COMMIT" '.isPrerelease and .targetCommitish == $commit and (.assets | length) == 17' <<< "$release_state"
           if [[ "$(jq -r .isDraft <<< "$release_state")" == true ]]; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           fi
 
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,targetCommitish |
-            jq -e --arg commit "$MERGE_COMMIT" '(.isDraft | not) and .isPrerelease and .targetCommitish == $commit and (.assets | length) == 14'
+            jq -e --arg commit "$MERGE_COMMIT" '(.isDraft | not) and .isPrerelease and .targetCommitish == $commit and (.assets | length) == 17'
 
           current_created_at="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .created_at)"
           older_nightly_tags="$(CURRENT_NIGHTLY_TAG="$tag" CURRENT_NIGHTLY_CREATED_AT="$current_created_at" \

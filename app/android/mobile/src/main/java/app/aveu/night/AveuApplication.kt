@@ -260,6 +260,8 @@ class AveuApplication : Application(), SingletonImageLoader.Factory, Configurati
      */
     private val coilHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dispatcher(app.aveu.night.data.Http.okHttpDispatcher)
+            .addInterceptor(app.aveu.night.data.Http.offlineOnlyInterceptor)
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()

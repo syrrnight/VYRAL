@@ -27,6 +27,9 @@ import androidx.compose.material3.Icon
 import app.aveu.night.ui.icons.AveuBrand
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import app.aveu.night.sharedui.resources.load_more_recommendations
+import app.aveu.night.sharedui.resources.loading_recommendations
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -79,6 +82,7 @@ import app.aveu.night.ui.components.SHELF_CARD_WIDTH
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -96,6 +100,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -110,6 +115,7 @@ import app.aveu.night.data.model.TopPickMood
 import app.aveu.night.data.model.artworkAt
 import app.aveu.night.sharedui.resources.*
 import app.aveu.night.ui.components.PAGE_GUTTER
+import app.aveu.night.ui.components.ScrollBounceBox
 import app.aveu.night.ui.components.rememberBlurredBackdrop
 import app.aveu.night.ui.components.ShelfRow
 import app.aveu.night.ui.components.SectionHeaderSkeleton
@@ -156,8 +162,15 @@ internal fun TopPicksShelf(
     /** The card, and the title it was showing — the station's name for the queue. */
     onClick: (TopPick, String) -> Unit,
     onLongPress: ((TopPick) -> Unit)?,
+    onLoadMore: (() -> Unit)? = null,
+    loadingMore: Boolean = false,
 ) {
     val rowState = rememberLazyListState()
+    LaunchedEffect(rowState, picks.size) {
+        snapshotFlow { rowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
+            if (picks.isNotEmpty() && last >= picks.lastIndex - 2) onLoadMore?.invoke()
+        }
+    }
     // Which cards turned out to have a clip, by index, and which one plays.
     val hasClip = remember(picks) { mutableStateMapOf<Int, Boolean>() }
     var owner by remember(picks) { mutableIntStateOf(-1) }
@@ -184,13 +197,34 @@ internal fun TopPicksShelf(
                                 onClipFound = { found -> hasClip[index] = found },
                             ),
                         ) {
-                            TopPickCard(
-                                pick = pick,
-                                listenerName = listenerName,
-                                onClick = onClick,
-                                onLongPress = onLongPress?.takeIf { pick.kind == TopPickKind.LATEST_RELEASE },
-                                modifier = Modifier.width(cardWidth),
-                            )
+                            val moodInteraction = remember(pick.kind, pick.title) {
+                                if (pick.kind == TopPickKind.MOOD) MutableInteractionSource() else null
+                            }
+                            if (moodInteraction == null) {
+                                TopPickCard(
+                                    pick = pick,
+                                    listenerName = listenerName,
+                                    onClick = onClick,
+                                    onLongPress = onLongPress?.takeIf { pick.kind == TopPickKind.LATEST_RELEASE },
+                                    modifier = Modifier.width(cardWidth),
+                                )
+                            } else {
+                                ScrollBounceBox(Modifier.width(cardWidth), moodInteraction) {
+                                    TopPickCard(
+                                        pick = pick,
+                                        listenerName = listenerName,
+                                        onClick = onClick,
+                                        onLongPress = null,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        interactionSource = moodInteraction,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (onLoadMore != null) item(key = "more-recommendations") {
+                        TextButton(onClick = onLoadMore, enabled = !loadingMore, modifier = Modifier.height(cardWidth / TOP_PICK_RATIO)) {
+                            Text(stringResource(if (loadingMore) Res.string.loading_recommendations else Res.string.load_more_recommendations))
                         }
                     }
                 }
@@ -260,7 +294,7 @@ private fun cardText(pick: TopPick, listenerName: String?): CardText {
             title = pick.title,
             subtitle = pick.subtitle,
         )
-        TopPickKind.NEW_RELEASE_MIX -> CardText(
+        TopPickKind.NEW_RELEASE_MIX, TopPickKind.RECOMMENDATION -> CardText(
             eyebrow = stringResource(Res.string.top_pick_made_for_you),
             title = pick.title,
             subtitle = pick.subtitle,
@@ -281,6 +315,7 @@ private fun TopPickCard(
     onClick: (TopPick, String) -> Unit,
     onLongPress: ((TopPick) -> Unit)?,
     modifier: Modifier,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     val text = cardText(pick, listenerName)
     val longPress = onLongPress?.let { { it(pick) } }
@@ -290,7 +325,11 @@ private fun TopPickCard(
             .clip(TopPickShape)
             .thumbnailBorder(TopPickShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .longPressMenuClickable(onClick = { onClick(pick, text.title) }, onLongClick = longPress)
+            .longPressMenuClickable(
+                onClick = { onClick(pick, text.title) },
+                onLongClick = longPress,
+                interactionSource = interactionSource,
+            )
             .contextClick(longPress),
     ) {
         val eyebrowColor: Color
@@ -318,7 +357,7 @@ private fun TopPickCard(
                 eyebrowColor = palette.eyebrow
                 branded = true
             }
-            TopPickKind.LATEST_RELEASE, TopPickKind.NEW_RELEASE_MIX -> {
+            TopPickKind.LATEST_RELEASE, TopPickKind.NEW_RELEASE_MIX, TopPickKind.RECOMMENDATION -> {
                 ReleaseArt(
                     pick.images.firstOrNull(),
                     Modifier.fillMaxSize(),
@@ -1608,38 +1647,43 @@ fun MoodGridPage(
 @Composable
 private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, modifier: Modifier) {
     val title = stringResource(mood.titleRes())
-    Column(modifier.clickable { onClick(mood, title) }) {
-        Box(
+    val interaction = remember { MutableInteractionSource() }
+    var artworkVisible by remember(mood) { mutableStateOf(false) }
+    ScrollBounceBox(modifier = modifier, interactionSource = interaction) {
+        Column(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .thumbnailBorder(RoundedCornerShape(12.dp)),
+                .clickable(interactionSource = interaction, indication = null) { onClick(mood, title) },
         ) {
-            // Still. A shelf of tiles each breathing on its own loop kept the
-            // page under the glass bars redrawing — and the bars' blur with
-            // it — for as long as the shelf was in view; the motion is Top
-            // Picks' own, one card at a time.
-            MoodArt(mood, mood.style(), Modifier.fillMaxSize(), square = true, still = true)
-            Icon(
-                imageVector = AveuBrand.Mark,
-                contentDescription = "aveu",
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 8.dp)
-                    .height(11.dp)
-                    .aspectRatio(1f),
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .thumbnailBorder(RoundedCornerShape(12.dp))
+                    .onVisibilityChanged(minFractionVisible = 0.24f) { artworkVisible = it },
+            ) {
+                MoodArt(mood, mood.style(), Modifier.fillMaxSize(), square = true, still = !artworkVisible)
+                Icon(
+                    imageVector = AveuBrand.Mark,
+                    contentDescription = "aveu",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .height(11.dp)
+                        .aspectRatio(1f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

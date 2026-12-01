@@ -6,7 +6,11 @@ use crate::theme;
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let screen = ctx.content_rect();
-    let background = if theme::light() { theme::menu_fill() } else { theme::bg() };
+    let background = if theme::light() {
+        theme::menu_fill()
+    } else {
+        theme::bg()
+    };
     ui.painter().rect_filled(screen, 0.0, background);
     titlebar::set_fullscreen(&ctx, false);
 
@@ -14,7 +18,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         let top = Rect::from_min_size(screen.min, vec2(screen.width(), titlebar::HEIGHT));
         titlebar::drag_area(ui, top, "onboarding");
         if titlebar::lights_shown(&ctx) {
-            let lights = Rect::from_center_size(pos2(top.left() + 43.0, top.center().y), vec2(54.0, 24.0));
+            let lights =
+                Rect::from_center_size(pos2(top.left() + 43.0, top.center().y), vec2(54.0, 24.0));
             titlebar::traffic_lights(ui, lights);
         }
         ui.add_space(titlebar::HEIGHT);
@@ -26,17 +31,31 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     egui::Panel::bottom("onboarding-footer")
         .resizable(false)
         .exact_size(66.0)
-        .frame(egui::Frame::new().fill(background).inner_margin(Margin::symmetric(padding as i8, 10)))
+        .frame(
+            egui::Frame::new()
+                .fill(background)
+                .inner_margin(Margin::symmetric(padding as i8, 10)),
+        )
         .show_separator_line(false)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 if app.onboarding_step > 0 && widgets::pill(ui, "Back", None, false).clicked() {
                     app.onboarding_step -= 1;
                 }
-                ui.label(RichText::new(format!("Step {} of 3", app.onboarding_step + 1)).color(theme::text_dim()));
+                ui.label(
+                    RichText::new(format!("Step {} of 3", app.onboarding_step + 1))
+                        .color(theme::text_dim()),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let last = app.onboarding_step == 2;
-                    if widgets::pill(ui, if last { "Start listening" } else { "Continue" }, None, true).clicked() {
+                    if widgets::pill(
+                        ui,
+                        if last { "Start listening" } else { "Continue" },
+                        None,
+                        true,
+                    )
+                    .clicked()
+                    {
                         if last {
                             finish(app);
                         } else {
@@ -83,7 +102,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
 }
 
 fn name_step(app: &mut App, ui: &mut Ui) {
-    ui.label(RichText::new("Name in parties").font(theme::semibold(14.0)).color(theme::text()));
+    ui.label(
+        RichText::new("Name in parties")
+            .font(theme::semibold(14.0))
+            .color(theme::text()),
+    );
     ui.add_space(8.0);
     let name = egui::TextEdit::singleline(&mut app.jam.name)
         .hint_text("Your name")
@@ -99,12 +122,28 @@ fn preferences_step(app: &mut App, ui: &mut Ui) {
             if matches!(pane, SettingsPane::Account | SettingsPane::Shortcuts) {
                 continue;
             }
-            if widgets::chip(ui, title, app.onboarding_pane == pane).on_hover_text(description).clicked() {
-                app.onboarding_pane = pane;
-            }
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), egui::Sense::hover());
+                glyphs::draw(
+                    ui,
+                    rect.center(),
+                    15.0,
+                    pages::pane_icon(pane),
+                    theme::text_dim(),
+                );
+                if widgets::chip(ui, title, app.onboarding_pane == pane)
+                    .on_hover_text(description)
+                    .clicked()
+                {
+                    app.onboarding_pane = pane;
+                }
+            });
         }
     });
     pages::settings_pane(app, ui, app.onboarding_pane);
+    if app.onboarding_pane != SettingsPane::Miscellaneous {
+        pages::settings_updates(app, ui);
+    }
 }
 
 fn finish(app: &mut App) {

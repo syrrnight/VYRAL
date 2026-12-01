@@ -1,4 +1,6 @@
 <resources>
+    <string name="list_scrollbar">सूची स्क्रॉल बार</string>
+    <string name="list_scrollbar_subtitle">प्लेलिस्ट, एल्बम और डाउनलोड में तेज़ी से आगे-पीछे जाने के लिए किनारे की पट्टी खींचें।</string>
     <string name="app_name">aveu</string>
     <string name="playback_channel_name">अभी चल रहा है</string>
     <string name="download_channel_name">डाउनलोड</string>
@@ -108,6 +110,7 @@
     <string name="update_available">अपडेट उपलब्ध है: v%1$s</string>
     <string name="software_update">सॉफ़्टवेयर अपडेट</string>
     <string name="update_available_body">aveu %1$s डाउनलोड के लिए उपलब्ध है।</string>
+    <string name="update_signing_key_mismatch">यह अपडेट किसी दूसरी प्रकाशक कुंजी से हस्ताक्षरित है और इस इंस्टॉल को बदल नहीं सकता।</string>
     <string name="update_downloading_body">aveu %1$s डाउनलोड हो रहा है…</string>
     <string name="update_ready_body">aveu %1$s इंस्टॉल के लिए तैयार है।</string>
     <string name="update_failed_body">aveu %1$s डाउनलोड नहीं हो सका।</string>
