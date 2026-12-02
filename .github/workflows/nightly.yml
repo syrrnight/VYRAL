@@ -4,6 +4,7 @@ on:
   pull_request_target:
     types: [closed]
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +15,10 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.event.pull_request.merged == true && github.event.pull_request.base.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true &&
+        github.event.pull_request.base.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.version.outputs.commit }}
@@ -22,7 +26,7 @@ jobs:
       build_code: ${{ steps.version.outputs.build_code }}
     env:
       GH_TOKEN: ${{ github.token }}
-      MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+      NIGHTLY_COMMIT: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.merge_commit_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,13 +34,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify the merged commit and assign a version
+      - name: Verify the source commit and assign a version
         id: version
         shell: bash
         run: |
           # Signing can only use a commit that is already part of the trusted base branch.
-          if ! [[ "$MERGE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$MERGE_COMMIT" HEAD; then
-            echo "::error::Pull request commit is not on main."
+          if ! [[ "$NIGHTLY_COMMIT" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$NIGHTLY_COMMIT" HEAD; then
+            echo "::error::The nightly source commit is not on main."
             exit 1
           fi
 
@@ -45,8 +49,8 @@ jobs:
             echo "::error::Expected a stable app tag such as v1.0.1."
             exit 1
           fi
-          if ! git merge-base --is-ancestor "refs/tags/$stable" "$MERGE_COMMIT"; then
-            echo "This merge predates the current stable build $stable."
+          if ! git merge-base --is-ancestor "refs/tags/$stable" "$NIGHTLY_COMMIT"; then
+            echo "The source commit predates the current stable build $stable."
             exit 0
           fi
 
@@ -59,7 +63,7 @@ jobs:
           fi
           build_code="$(next_build_code "$stable" "$nightly")"
 
-          printf 'commit=%s\nversion=%s\nbuild_code=%s\n' "$MERGE_COMMIT" "$version" "$build_code" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\nversion=%s\nbuild_code=%s\n' "$NIGHTLY_COMMIT" "$version" "$build_code" >> "$GITHUB_OUTPUT"
 
   android:
     needs: prepare
@@ -105,7 +109,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
-      MERGE_COMMIT: ${{ needs.prepare.outputs.commit }}
+      NIGHTLY_COMMIT: ${{ needs.prepare.outputs.commit }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/download-artifact@v4
@@ -130,19 +134,22 @@ jobs:
           cp "artifacts/release-web/aveu-web-$VERSION.zip" release/
 
           for asset in release/*; do test -s "$asset"; done
-          jq -n --arg version "$VERSION" --argjson buildCode "$BUILD_CODE" --arg commit "$MERGE_COMMIT" \
+          jq -n --arg version "$VERSION" --argjson buildCode "$BUILD_CODE" --arg commit "$NIGHTLY_COMMIT" \
             '{version: $version, buildCode: $buildCode, commit: $commit}' > release/release-info.json
           (cd release && sha256sum -- * > SHA256SUMS)
 
           tag="v$VERSION"
-          notes="Nightly build $BUILD_CODE from merged pull request #$PR_NUMBER."
+          notes="Nightly build $BUILD_CODE from main."
+          if [[ -n "$PR_NUMBER" ]]; then
+            notes="Nightly build $BUILD_CODE from merged pull request #$PR_NUMBER."
+          fi
           existing="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish 2>/dev/null || true)"
           if [[ -z "$existing" ]]; then
             gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" \
-              --draft --prerelease --latest=false --target "$MERGE_COMMIT" \
+              --draft --prerelease --latest=false --target "$NIGHTLY_COMMIT" \
               --title "aveu $VERSION" --notes "$notes"
           else
-            jq -e --arg commit "$MERGE_COMMIT" '.isPrerelease and .targetCommitish == $commit' <<< "$existing"
+            jq -e --arg commit "$NIGHTLY_COMMIT" '.isPrerelease and .targetCommitish == $commit' <<< "$existing"
             if [[ "$(jq -r .isDraft <<< "$existing")" == true ]]; then
               gh release upload "$tag" release/* --repo "$GITHUB_REPOSITORY" --clobber
             else
@@ -151,13 +158,13 @@ jobs:
           fi
 
           release_state="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,targetCommitish)"
-          jq -e --arg commit "$MERGE_COMMIT" '.isPrerelease and .targetCommitish == $commit and (.assets | length) == 17' <<< "$release_state"
+          jq -e --arg commit "$NIGHTLY_COMMIT" '.isPrerelease and .targetCommitish == $commit and (.assets | length) == 17' <<< "$release_state"
           if [[ "$(jq -r .isDraft <<< "$release_state")" == true ]]; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           fi
 
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,targetCommitish |
-            jq -e --arg commit "$MERGE_COMMIT" '(.isDraft | not) and .isPrerelease and .targetCommitish == $commit and (.assets | length) == 17'
+            jq -e --arg commit "$NIGHTLY_COMMIT" '(.isDraft | not) and .isPrerelease and .targetCommitish == $commit and (.assets | length) == 17'
 
           current_created_at="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .created_at)"
           older_nightly_tags="$(CURRENT_NIGHTLY_TAG="$tag" CURRENT_NIGHTLY_CREATED_AT="$current_created_at" \
