@@ -63,6 +63,7 @@ import app.aveu.night.ui.tv.components.TvShelfTitle
 import app.aveu.night.ui.tv.components.TvSongRow
 import app.aveu.night.ui.tv.components.rememberDominantCardColor
 import app.aveu.night.ui.tv.dialogs.TvSongMenu
+import app.aveu.night.data.spotify.SpotifyPlaylistExport
 import app.aveu.night.ui.components.SpotifyExportDialog
 import app.aveu.night.ui.tv.theme.TvDimensions
 import app.aveu.night.ui.tv.theme.TvGlass
@@ -223,7 +224,8 @@ private fun TvReleaseContent(
                     onPlay = { onPlay(songs, 0) },
                     onShuffle = { onShuffle(songs) },
                     onActionsFocused = { scope.launch { listState.animateScrollToItem(0) } },
-                    canExport = songs.isNotEmpty() && type in setOf(BrowseType.ALBUM, BrowseType.PLAYLIST),
+                    canExport = SpotifyPlaylistExport.isConfigured && songs.isNotEmpty() &&
+                        type in setOf(BrowseType.ALBUM, BrowseType.PLAYLIST),
                     onExport = { onExportToSpotify(songs) },
                 )
             }

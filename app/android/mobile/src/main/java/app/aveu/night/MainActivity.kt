@@ -206,6 +206,7 @@ import app.aveu.night.data.sources.TrackMatcher
 import app.aveu.night.ui.screens.SpotifyCanvasAuthScreen
 import app.aveu.night.ui.screens.SpotifyLibraryScreen
 import app.aveu.night.data.spotify.SPOTIFY_PAGE_PREFIX
+import app.aveu.night.data.spotify.SpotifyPlaylistExport
 import app.aveu.night.playback.AudioCache
 import app.aveu.night.playback.LinkRequest
 import app.aveu.night.playback.MusicLink
@@ -5683,7 +5684,8 @@ private fun AveuApp(
                         }
                     },
                 onExportToSpotify = if (
-                    remote && target.browseId?.startsWith(SPOTIFY_PAGE_PREFIX) != true &&
+                    SpotifyPlaylistExport.isConfigured &&
+                        remote && target.browseId?.startsWith(SPOTIFY_PAGE_PREFIX) != true &&
                         target.type in setOf(BrowseType.ALBUM, BrowseType.PLAYLIST)
                 ) {
                     act { songs -> spotifyExportTarget = target.title to songs }
