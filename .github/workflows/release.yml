@@ -7,12 +7,12 @@ on:
         description: Release version without the v prefix
         type: string
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
       build_code:
         description: Build code (increase for each release)
         type: string
         required: true
-        default: '1'
+        default: '2'
       publish:
         description: Publish after all packages pass verification
         type: boolean
@@ -32,6 +32,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
       BUILD_CODE: ${{ inputs.build_code }}
+      PUBLISH: ${{ inputs.publish }}
     steps:
       - name: Check version and build code
         run: |
@@ -40,7 +41,7 @@ jobs:
             exit 1
           fi
           if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Use a stable version such as 1.0.0."
+            echo "::error::Use a stable version such as 1.0.1."
             exit 1
           fi
           if ! [[ "$BUILD_CODE" =~ ^[1-9][0-9]{0,4}$ ]] || (( BUILD_CODE > 65535 )); then
@@ -63,22 +64,24 @@ jobs:
             fi
           fi
 
-          # A stable install must also upgrade users who installed a nightly.
+          # Preparing a draft is safe even if a nightly already has a higher build code.
           latest_nightly="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.prerelease and (.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]+$"))) | .tag_name' |
             sort -V | tail -1)"
           if [[ -n "$latest_nightly" ]]; then
             nightly_base="${latest_nightly%%-nightly.*}"
             if [[ "$(printf '%s\n' "$nightly_base" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ]]; then
-              echo "::error::Release version must be at least $nightly_base to upgrade $latest_nightly."
-              exit 1
+              message="Release version must be at least $nightly_base to upgrade $latest_nightly."
+              if [[ "$PUBLISH" == true ]]; then echo "::error::$message"; exit 1; fi
+              echo "::warning::$message"
             fi
             nightly_dir="$(mktemp -d)"
             gh release download "$latest_nightly" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$nightly_dir"
             nightly_code="$(jq -er '.buildCode | numbers' "$nightly_dir/release-info.json")"
             if (( BUILD_CODE <= nightly_code )); then
-              echo "::error::Build code must be greater than nightly build $nightly_code ($latest_nightly)."
-              exit 1
+              message="Build code must be greater than nightly build $nightly_code ($latest_nightly) for an in-place update."
+              if [[ "$PUBLISH" == true ]]; then echo "::error::$message"; exit 1; fi
+              echo "::warning::$message"
             fi
           fi
 

@@ -117,29 +117,10 @@ fn name_step(app: &mut App, ui: &mut Ui) {
 }
 
 fn preferences_step(app: &mut App, ui: &mut Ui) {
-    ui.horizontal_wrapped(|ui| {
-        for (pane, title, description) in pages::PANES {
-            if matches!(pane, SettingsPane::Account | SettingsPane::Shortcuts) {
-                continue;
-            }
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), egui::Sense::hover());
-                glyphs::draw(
-                    ui,
-                    rect.center(),
-                    15.0,
-                    pages::pane_icon(pane),
-                    theme::text_dim(),
-                );
-                if widgets::chip(ui, title, app.onboarding_pane == pane)
-                    .on_hover_text(description)
-                    .clicked()
-                {
-                    app.onboarding_pane = pane;
-                }
-            });
-        }
-    });
+    if let Some(pane) = pages::settings_pane_picker(ui, app.onboarding_pane, false) {
+        app.onboarding_pane = pane;
+    }
+    ui.add_space(8.0);
     pages::settings_pane(app, ui, app.onboarding_pane);
     if app.onboarding_pane != SettingsPane::Miscellaneous {
         pages::settings_updates(app, ui);

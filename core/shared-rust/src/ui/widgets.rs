@@ -752,7 +752,7 @@ fn card_with_aspect(
 
 fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut Vec<Action>) {
     match &c.target {
-        Target::Song(t) => song_menu(ui, t, liked, None, acts),
+        Target::Song(t) => song_menu(ui, t, liked, None, None, acts),
         t => {
             ui.set_width(226.0);
             ui.add_space(3.0);
@@ -857,11 +857,21 @@ pub fn song_menu(
     t: &Track,
     liked: bool,
     remove: Option<usize>,
+    local_playlist_id: Option<&str>,
     acts: &mut Vec<Action>,
 ) {
     ui.set_width(226.0);
     ui.add_space(3.0);
     song_actions(ui, t, liked, remove, acts);
+    if let (Some(playlist_id), Some(index)) = (local_playlist_id, remove)
+        && menu_action(ui, None, "Edit song")
+    {
+        acts.push(Action::EditLocalTrack {
+            playlist_id: playlist_id.to_owned(),
+            index,
+            track: t.clone(),
+        });
+    }
     ui.separator();
     if menu_action(ui, Some(icon::LIST_PLUS), "Play next") {
         acts.push(Action::PlayNext(t.clone()));
@@ -1033,6 +1043,7 @@ pub struct RowOpts {
     pub pick: bool,
     pub selected: Option<bool>,
     pub remove: Option<usize>,
+    pub local_playlist_id: Option<String>,
 }
 
 const ROW_H: f32 = 56.0;
@@ -1226,8 +1237,12 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     }
     let more_rect = Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(30.0));
     let more = more_button(ui, more_rect, base.id.with("more"), "Song options");
-    egui::Popup::menu(&more).show(|ui| song_menu(ui, t, o.liked, o.remove, acts));
-    egui::Popup::context_menu(&resp).show(|ui| song_menu(ui, t, o.liked, o.remove, acts));
+    egui::Popup::menu(&more).show(|ui| {
+        song_menu(ui, t, o.liked, o.remove, o.local_playlist_id.as_deref(), acts)
+    });
+    egui::Popup::context_menu(&resp).show(|ui| {
+        song_menu(ui, t, o.liked, o.remove, o.local_playlist_id.as_deref(), acts)
+    });
     resp
 }
 

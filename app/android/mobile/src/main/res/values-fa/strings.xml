@@ -99,6 +99,8 @@
     <string name="theme_dark">تیره</string>
     <string name="nightly_updates">به‌روزرسانی‌های شبانه</string>
     <string name="nightly_updates_subtitle">نسخه‌های آزمایشی را پیش از انتشار پایدار دریافت کنید. برای بررسی کانال انتخابی، aveu را دوباره اجرا کنید.</string>
+    <string name="hide_ai_music">پنهان کردن موسیقی تولیدشده با هوش مصنوعی</string>
+    <string name="hide_ai_music_subtitle">موسیقی‌ها و پیشنهادهایی را که به‌عنوان تولیدشده با هوش مصنوعی شناسایی می‌شوند پنهان می‌کند.</string>
     <string name="wifi_only_downloads">دانلود فقط با Wi-Fi</string>
     <string name="onboarding_preferences_title">aveu را برای خودت بساز</string>
     <string name="onboarding_preferences_body">پیش‌فرض‌هایت را انتخاب کن. هرکدام را بعداً از تنظیمات می‌توانی تغییر بدهی.</string>

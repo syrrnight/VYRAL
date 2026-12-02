@@ -26,6 +26,7 @@ pub enum Req {
     Mood { browse_id: String, params: Option<String> },
     Search(String),
     RadioSearch(String),
+    RadioSeeds,
     YoutubeSearch(String),
     Suggest { query: String, round: u64 },
     ForgetSearch(String),
@@ -112,7 +113,7 @@ impl Req {
             Req::VideoOf { .. } => "Finding the video",
             Req::SongCover { .. } => "Cover",
             Req::ArtistSignature { .. } => "Artist signature",
-            Req::Radio { .. } | Req::RadioSearch(_) => "Loading radio",
+            Req::Radio { .. } | Req::RadioSearch(_) | Req::RadioSeeds => "Loading radio",
             Req::PlayCollection { .. } => "Playback",
             Req::Play { .. } => "Playback",
             Req::Prefetch { .. } => "Prefetch",
@@ -242,6 +243,7 @@ pub enum Resp {
     Search(SearchResults),
     YoutubeSearch { query: String, tracks: Result<Vec<Track>, String> },
     RadioSearch { query: String, tracks: Result<Vec<Track>, String> },
+    RadioSeeds(Result<Vec<Track>, String>),
     Suggest { query: String, round: u64, terms: Vec<ytm::Suggestion> },
     Collection { load: u64, c: Collection, more: bool },
     CollectionMore { id: String, load: u64, tracks: Vec<Track>, set_ids: Vec<Option<String>>, more: bool },
@@ -696,6 +698,10 @@ impl Backend {
                 Req::RadioSearch(query) => {
                     let tracks = ytm::search_songs(api, &query, me).await.map_err(|e| format!("{e:#}"));
                     Resp::RadioSearch { query, tracks }
+                }
+                Req::RadioSeeds => {
+                    let tracks = ytm::search_songs(api, "popular songs", false).await.map_err(|e| format!("{e:#}"));
+                    Resp::RadioSeeds(tracks)
                 }
                 Req::YoutubeSearch(query) => Resp::YoutubeSearch { tracks: ytm::youtube_search(api, &query).await.map_err(|e| format!("{e:#}")), query },
                 Req::Suggest { query, round } => {

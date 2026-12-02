@@ -30,7 +30,7 @@ For Listen Together development, `npm start` runs the Node server and `npm run d
 
 ## Release builds
 
-Run **Release aveu** from the [Actions tab](https://github.com/syrrnight/aveu/actions/workflows/release.yml) on main. Enter the app version without a v prefix and a build code greater than the last published stable or nightly build. Before running it, set the desktop Cargo version and web app package version to match. Set the desktop build code in app/desktop/build-code. Keep the browser extension version at 1.0.0.
+Run **Release aveu** from the [Actions tab](https://github.com/syrrnight/aveu/actions/workflows/release.yml) on main. Enter the app version without a v prefix and a build code greater than the last published stable build. Before publishing, the build code must also exceed the latest published nightly to allow in-place updates. Set the desktop Cargo version and web app package version to match the release. Set the desktop build code in `app/desktop/build-code`. Keep the browser extension version at 1.0.0.
 
 The workflow builds Android mobile and TV, Windows and Linux x86-64, Apple Silicon macOS, and the web player. The 1.0.0 release includes the original Chromium and Firefox extension ZIPs. Future releases build the web player using links to those same extension downloads. Review the draft release and its checksums before publishing. Use the same Android signing key for every update. GitHub Actions reads it from the repository signing secrets.
 

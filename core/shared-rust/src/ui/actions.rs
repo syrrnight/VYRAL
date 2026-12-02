@@ -360,6 +360,17 @@ impl App {
                     });
                 }
             }
+            Action::EditLocalTrack { playlist_id, index, track } => {
+                if self.local_playlist(&playlist_id).is_some() {
+                    self.dialog = Some(Dialog::EditLocalTrack {
+                        playlist_id,
+                        index,
+                        title: track.title.clone(),
+                        track,
+                        artwork_path: None,
+                    });
+                }
+            }
             Action::Collaborate => {
                 if let Some(id) = self
                     .current_collection()

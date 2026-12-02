@@ -3,10 +3,23 @@ use std::collections::HashSet;
 use super::{App, Page};
 use crate::{
     backend::Collection,
-    model::{Card, LocalPlaylist, Target, Track},
+    model::{Card, LocalPlaylist, Target, Thumb, Track},
 };
 
 impl LocalPlaylist {
+    fn artwork(&self) -> Vec<Thumb> {
+        self.artwork_path
+            .as_ref()
+            .map(|path| {
+                vec![Thumb {
+                    url: format!("localfile:{path}"),
+                    width: 1024,
+                    height: 1024,
+                }]
+            })
+            .unwrap_or_else(|| self.tracks.first().map(|track| track.thumbs.clone()).unwrap_or_default())
+    }
+
     fn visible(&self, account: Option<&str>, profile: Option<&str>) -> bool {
         self.account_id.is_none()
             || (self.account_id.as_deref() == account && self.profile_id.as_deref() == profile)
@@ -21,11 +34,7 @@ impl LocalPlaylist {
         Card {
             title: self.title.clone(),
             subtitle: format!("{} songs", self.tracks.len()),
-            thumbs: self
-                .tracks
-                .first()
-                .map(|t| t.thumbs.clone())
-                .unwrap_or_default(),
+            thumbs: self.artwork(),
             target: Target::Playlist(id.clone()),
             round: false,
             links: Vec::new(),
@@ -41,11 +50,7 @@ impl LocalPlaylist {
             subtitle: "Local playlist".into(),
             artists: Vec::new(),
             description: Some(self.description.clone()),
-            thumbs: self
-                .tracks
-                .first()
-                .map(|t| t.thumbs.clone())
-                .unwrap_or_default(),
+            thumbs: self.artwork(),
             tracks: self.tracks.clone(),
             set_ids: (0..self.tracks.len())
                 .map(|i| Some(format!("local-{i}")))
@@ -184,6 +189,50 @@ impl App {
         playlist.description = description;
         playlist.revision += 1;
         self.local_playlist_changed(id);
+        true
+    }
+
+    pub(super) fn set_local_playlist_artwork(&mut self, id: &str, path: String) -> bool {
+        if self.local_playlist(id).is_none() {
+            return false;
+        }
+        let playlist = self
+            .local_library
+            .playlists
+            .iter_mut()
+            .find(|playlist| playlist.id == id)
+            .unwrap();
+        playlist.artwork_path = Some(path);
+        playlist.revision += 1;
+        self.local_playlist_changed(id);
+        true
+    }
+
+    pub(super) fn edit_local_track(
+        &mut self,
+        id: &str,
+        index: usize,
+        track: &Track,
+        title: String,
+        artwork_path: Option<String>,
+    ) -> bool {
+        if title.trim().is_empty() || self.local_playlist(id).is_none() {
+            return false;
+        }
+        let Some(playlist) = self.local_library.playlists.iter_mut().find(|p| p.id == id) else {
+            return false;
+        };
+        let Some(entry) = playlist.tracks.get_mut(index).filter(|entry| entry.id == track.id) else {
+            return false;
+        };
+        entry.title = title;
+        if let Some(path) = artwork_path {
+            entry.thumbs = vec![Thumb { url: format!("localfile:{path}"), width: 1024, height: 1024 }];
+        }
+        self.local_library.save(self.backend.data_dir());
+        self.sidebar_cache = None;
+        self.load_local_playlist(id);
+        self.toast("Song updated on this device");
         true
     }
 

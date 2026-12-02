@@ -36,6 +36,7 @@ impl App {
             Dialog::PickPlaylist(_) => "Add to playlist",
             Dialog::NewPlaylist { .. } => "New playlist",
             Dialog::EditPlaylist { .. } => "Edit playlist",
+            Dialog::EditLocalTrack { .. } => "Edit song",
             Dialog::ConfirmDelete { .. } => "Delete playlist",
             Dialog::Collaborate { .. } => "Collaborate",
         };
@@ -155,6 +156,19 @@ impl App {
                                     true,
                                     "Add an optional description",
                                 );
+                                if self.local_playlist(id).is_some() {
+                                    ui.add_space(12.0);
+                                    if ui.button("Choose cover from this device…").clicked()
+                                        && let Some(path) = rfd::FileDialog::new()
+                                            .add_filter("Image files", &["png", "jpg", "jpeg", "webp"])
+                                            .pick_file()
+                                    {
+                                        self.set_local_playlist_artwork(
+                                            id,
+                                            path.to_string_lossy().into_owned(),
+                                        );
+                                    }
+                                }
                                 ui.add_space(16.0);
                                 if self.local_playlist(id).is_none() {
                                     field_label(ui, "Visibility");
@@ -170,6 +184,33 @@ impl App {
                                         description: description.clone(),
                                         privacy: privacy.clone(),
                                     }); }
+                                    done = true;
+                                }
+                                done |= cancel;
+                            }
+                            Dialog::EditLocalTrack {
+                                playlist_id,
+                                index,
+                                track,
+                                title,
+                                artwork_path,
+                            } => {
+                                text_field(ui, "Name", title, false, "Song title");
+                                ui.add_space(12.0);
+                                if let Some(path) = artwork_path.as_deref() {
+                                    ui.label(std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("Selected cover"));
+                                }
+                                if ui.button("Choose cover from this device…").clicked()
+                                    && let Some(path) = rfd::FileDialog::new()
+                                        .add_filter("Image files", &["png", "jpg", "jpeg", "webp"])
+                                        .pick_file()
+                                {
+                                    *artwork_path = Some(path.to_string_lossy().into_owned());
+                                }
+                                ui.add_space(20.0);
+                                let (ok, cancel) = dialog_buttons(ui, "Save", !title.trim().is_empty(), accent);
+                                if ok {
+                                    self.edit_local_track(playlist_id, *index, track, title.trim().to_owned(), artwork_path.clone());
                                     done = true;
                                 }
                                 done |= cancel;

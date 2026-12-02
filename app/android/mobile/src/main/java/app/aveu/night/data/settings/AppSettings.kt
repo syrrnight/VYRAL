@@ -1,6 +1,7 @@
 package app.aveu.night.data.settings
 
 import app.aveu.night.data.webdav.update
+import app.aveu.night.data.model.AiMusicFilter
 import app.aveu.night.ui.components.VideoThumbnails
 import android.content.Context
 import android.content.SharedPreferences
@@ -259,7 +260,7 @@ object AppSettings {
     val syncDownloadedPlaylists = MutableStateFlow(true)
 
     /** Keep likes, follows, and saved-release changes on this device until sync is allowed. */
-    val localOnlyMode = MutableStateFlow(false)
+    val localOnlyMode = MutableStateFlow(true)
 
     /** Also blocks network access; library changes remain queued until it is disabled. */
     val offlineOnlyMode = MutableStateFlow(false)
@@ -496,7 +497,7 @@ object AppSettings {
     val performanceRefreshRate = MutableStateFlow(DEFAULT_PERFORMANCE_REFRESH_RATE)
 
     /** Stop playback when the app is swiped away from the recent apps screen. */
-    val stopOnTaskRemoved = MutableStateFlow(true)
+    val stopOnTaskRemoved = MutableStateFlow(false)
 
     /** Hides the volume slider on the main player, leaving the rest of the layout to reflow. */
     val hideVolumeBar = MutableStateFlow(false)
@@ -523,6 +524,8 @@ object AppSettings {
 
     /** Music videos play as their audio version — see [app.aveu.night.playback.MusicOnlyPlayback]. */
     val preferMusicOnly = MutableStateFlow(false)
+
+    val hideAiMusic = AiMusicFilter.hideGenerated
 
     /** Home's Recents shelf. */
     val hideRecents = MutableStateFlow(false)
@@ -1053,7 +1056,7 @@ object AppSettings {
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, false)
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, true)
-        localOnlyMode.value = prefs.getBoolean(KEY_LOCAL_ONLY_MODE, false)
+        localOnlyMode.value = prefs.getBoolean(KEY_LOCAL_ONLY_MODE, true)
         offlineOnlyMode.value = prefs.getBoolean(KEY_OFFLINE_ONLY_MODE, false)
         app.aveu.night.data.Http.setOfflineOnly(offlineOnlyMode.value)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
@@ -1122,7 +1125,7 @@ object AppSettings {
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
         )
-        stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+        stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, false)
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -1132,6 +1135,7 @@ object AppSettings {
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
         dontRepeatSuggestions.value = prefs.getBoolean(KEY_DONT_REPEAT_SUGGESTIONS, true)
         preferMusicOnly.value = prefs.getBoolean(KEY_PREFER_MUSIC_ONLY, false)
+        hideAiMusic.value = prefs.getBoolean(KEY_HIDE_AI_MUSIC, true)
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
@@ -1656,6 +1660,11 @@ object AppSettings {
     fun setPreferMusicOnly(value: Boolean) {
         preferMusicOnly.value = value
         prefs.edit().putBoolean(KEY_PREFER_MUSIC_ONLY, value).apply()
+    }
+
+    fun setHideAiMusic(value: Boolean) {
+        hideAiMusic.value = value
+        prefs.edit().putBoolean(KEY_HIDE_AI_MUSIC, value).apply()
     }
 
     fun setHideRecents(value: Boolean) {
@@ -2545,6 +2554,7 @@ object AppSettings {
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
     private const val KEY_PREFER_MUSIC_ONLY = "prefer_music_only"
+    private const val KEY_HIDE_AI_MUSIC = "hide_ai_music"
     private const val KEY_HIDE_RECENTS = "hide_recents"
     private const val KEY_HIDE_HOME_VIDEOS = "hide_home_videos"
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"

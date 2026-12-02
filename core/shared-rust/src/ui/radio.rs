@@ -13,6 +13,8 @@ pub(super) struct Search {
     submitted: String,
     results: Option<Result<Vec<Track>, String>>,
     stations: Vec<Track>,
+    public_seeds: Option<Result<Vec<Track>, String>>,
+    seeds_asked: bool,
     next_refresh: f64,
     dirty: bool,
 }
@@ -21,15 +23,32 @@ impl Search {
     pub(super) fn invalidate(&mut self) {
         self.dirty = true;
     }
+
+    pub(super) fn reset_catalog(&mut self) -> Option<String> {
+        self.results = None;
+        self.stations.clear();
+        self.public_seeds = None;
+        self.seeds_asked = false;
+        self.dirty = true;
+        (!self.submitted.is_empty()).then(|| self.submitted.clone())
+    }
     pub(super) fn receive(&mut self, query: String, tracks: Result<Vec<Track>, String>) {
         if query == self.submitted {
             self.results = Some(tracks);
         }
     }
+    pub(super) fn receive_seeds(&mut self, tracks: Result<Vec<Track>, String>) {
+        self.public_seeds = Some(tracks);
+        self.dirty = true;
+    }
 }
 
 pub(super) fn page(app: &mut App, ui: &mut Ui, now: f64) {
     pages::page_title(ui, "Radio");
+    if !app.offline_only && !app.radio_search.seeds_asked {
+        app.radio_search.seeds_asked = true;
+        app.backend.request(Req::RadioSeeds);
+    }
     if now >= app.radio_search.next_refresh {
         if app.radio_search.next_refresh > 0.0 && !app.offline_only {
             app.backend.request(Req::Home(None));
@@ -54,6 +73,16 @@ pub(super) fn page(app: &mut App, ui: &mut Ui, now: f64) {
                     .into_iter()
                     .map(|s| s.track),
             );
+            tracks.extend(
+                app.radio_search
+                    .public_seeds
+                    .as_ref()
+                    .and_then(|result| result.as_ref().ok())
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
+            tracks.retain(|track| !crate::ytm::hide_ai_music_track(track));
             tracks
         };
         app.radio_search.stations = rotate_stations(candidates, &app.radio_search.stations);
@@ -94,12 +123,22 @@ pub(super) fn page(app: &mut App, ui: &mut Ui, now: f64) {
             &app.radio_search.stations,
             &mut app.actions,
         );
-    } else if app.history.is_none() && app.home.is_none() {
+    } else if app.radio_search.seeds_asked && app.radio_search.public_seeds.is_none() {
         ui.add_space(20.0);
         ui.spinner();
+    } else if app.radio_search.public_seeds.as_ref().is_some_and(Result::is_err) {
+        ui.label(RichText::new("Radio stations couldn't load.").color(theme::text_dim()));
+        if widgets::pill(ui, "Try again", None, false).clicked() {
+            app.radio_search.public_seeds = None;
+            app.backend.request(Req::RadioSeeds);
+        }
     } else {
         ui.label(
-            RichText::new("Listen to a few songs to get radio stations here.")
+            RichText::new(if app.offline_only {
+                "No downloaded music is available for radio."
+            } else {
+                "No stations are available yet. Search for a song or start radio from the player."
+            })
                 .color(theme::text_dim()),
         );
     }

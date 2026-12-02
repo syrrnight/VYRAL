@@ -136,6 +136,7 @@ pub struct LocalPlaylist {
     pub id: String,
     pub title: String,
     pub description: String,
+    pub artwork_path: Option<String>,
     pub tracks: Vec<Track>,
     pub account_id: Option<String>,
     pub profile_id: Option<String>,

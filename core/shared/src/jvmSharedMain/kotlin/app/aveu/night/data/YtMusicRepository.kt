@@ -26,6 +26,7 @@ import app.aveu.night.data.model.SongMenu
 import app.aveu.night.data.model.UserPlaylist
 import app.aveu.night.data.model.VersionTimeMap
 import app.aveu.night.data.model.WatchTarget
+import app.aveu.night.data.model.withoutDuplicateSongs
 import app.aveu.night.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -108,7 +109,8 @@ object YtMusicRepository {
             val songs = albums.map { id -> async { browseSongs(id).getOrNull()?.songs.orEmpty() } }.awaitAll()
                 .flatten().distinctBy(Song::videoId).take(72)
             val tracks = songs.map { song -> ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null) }
-            if (tracks.isEmpty()) shelves else listOf(HomeShelf("Fresh tracks", tracks, layout = app.aveu.night.data.model.ShelfLayout.LIST)) + shelves
+            (if (tracks.isEmpty()) shelves else listOf(HomeShelf("Fresh tracks", tracks, layout = app.aveu.night.data.model.ShelfLayout.LIST)) + shelves)
+                .withoutDuplicateSongs()
         }
     }
 
@@ -710,7 +712,7 @@ object YtMusicRepository {
      * either way. A track's own watch queue entry always names both.
      */
     suspend fun trackLinks(videoId: String): Result<Song> = call("links:$videoId") {
-        InnertubeParser.parseWatchQueue(Innertube.next(videoId))
+        InnertubeParser.parseWatchQueue(Innertube.next(videoId), filterAiMusic = false)
             .firstOrNull { it.videoId == videoId }
             ?: error("no watch entry for $videoId")
     }

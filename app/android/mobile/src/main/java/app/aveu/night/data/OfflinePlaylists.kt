@@ -31,6 +31,7 @@ data class OfflinePlaylist(
     val title: String,
     /** In the order they were added; the newest like first for [LIKED_ID]. */
     val songs: List<Song>,
+    val artworkUri: String? = null,
 ) {
     val browseId: String get() = OfflinePlaylists.PREFIX + id
     val isLiked: Boolean get() = id == OfflinePlaylists.LIKED_ID
@@ -162,6 +163,24 @@ object OfflinePlaylists {
         mutate { list -> list.map { if (it.id == id) it.copy(title = title.trim()) else it } }
     }
 
+    fun setArtwork(browseId: String, artworkUri: String) {
+        val id = browseId.removePrefix(PREFIX)
+        if (id == LIKED_ID || artworkUri.isBlank()) return
+        mutate { list -> list.map { if (it.id == id) it.copy(artworkUri = artworkUri) else it } }
+    }
+
+    fun updateSong(song: Song, title: String, artworkUri: String?) {
+        val key = song.localUri ?: return
+        val edited = song.copy(title = title.trim(), thumbnailUrl = artworkUri ?: song.thumbnailUrl)
+        mutate { list ->
+            list.map { playlist ->
+                playlist.copy(songs = playlist.songs.map { existing ->
+                    if (existing.localUri == key) edited.stored() else existing
+                })
+            }
+        }
+    }
+
     fun delete(browseId: String) {
         val id = browseId.removePrefix(PREFIX)
         if (id == LIKED_ID) return
@@ -212,6 +231,7 @@ object OfflinePlaylists {
                     id = obj.getString("id"),
                     title = obj.optString("title"),
                     songs = (0 until songs.length()).mapNotNull { songFrom(songs.getJSONObject(it)) },
+                    artworkUri = obj.optString("artworkUri").takeIf { it.isNotBlank() },
                 )
             }
         }.getOrElse {
@@ -230,6 +250,7 @@ object OfflinePlaylists {
                     JSONObject()
                         .put("id", playlist.id)
                         .put("title", playlist.title)
+                        .putOpt("artworkUri", playlist.artworkUri)
                         .put("songs", songs),
                 )
             }
@@ -283,7 +304,7 @@ fun OfflinePlaylist.toGroup(): LocalGroup = LocalGroup(
     browseId = browseId,
     title = title,
     subtitle = "",
-    thumbnailUrl = if (isLiked) null else songs.firstNotNullOfOrNull { it.thumbnailUrl },
+    thumbnailUrl = if (isLiked) null else artworkUri ?: songs.firstNotNullOfOrNull { it.thumbnailUrl },
     type = app.aveu.night.data.model.BrowseType.PLAYLIST,
     songs = songs,
 )

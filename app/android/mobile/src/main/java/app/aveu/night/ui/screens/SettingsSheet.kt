@@ -308,6 +308,7 @@ fun SettingsScreen(
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
+    val hideAiMusic by AppSettings.hideAiMusic.collectAsStateWithLifecycle()
     val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
     val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
@@ -1767,6 +1768,21 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val hideAiMusicTitle = stringResource(R.string.hide_ai_music)
+            row(hideAiMusicTitle, "ai", "generated", "artificial intelligence", "music") {
+                SettingsRow(
+                    icon = SfIcons.MusicOff,
+                    title = hideAiMusicTitle,
+                    subtitle = stringResource(R.string.hide_ai_music_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = hideAiMusic,
+                            onCheckedChange = AppSettings::setHideAiMusic,
+                        )
+                    },
+                    onClick = { AppSettings.setHideAiMusic(!hideAiMusic) },
+                )
+            }
             val nightlyUpdateTitle = stringResource(R.string.nightly_updates)
             val setNightlyUpdates: (Boolean) -> Unit = { enabled ->
                 AppSettings.setNightlyUpdatesEnabled(enabled)

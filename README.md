@@ -2,41 +2,75 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="core/brand/icons/aveu-mark-white.svg">
-  <img src="core/brand/icons/aveu-mark-black.svg" alt="" width="108">
+  <img src="core/brand/icons/aveu-mark-black.svg" alt="aveu" width="144">
 </picture>
 
 # aveu
 
-**A music player built around YouTube Music.**
+### A music player built around YouTube Music
 
 Android · Android TV · Windows · macOS · Linux · Web
 
-[**Get aveu**](#get-aveu) · [**Features**](#features) · [**Contribute**](CONTRIBUTING.md) · [**Website**](https://aveu-syrrnight.syrrnight.workers.dev/)
+[![Latest stable release](https://img.shields.io/github/v/release/syrrnight/aveu?style=for-the-badge&label=stable&labelColor=0d1117)](https://github.com/syrrnight/aveu/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/syrrnight/aveu/total?style=for-the-badge&labelColor=0d1117)](https://github.com/syrrnight/aveu/releases)
+[![GPL v3](https://img.shields.io/badge/license-GPL--3.0-30363d?style=for-the-badge&labelColor=0d1117)](LICENSE)
+[![Listen Together listeners](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Faveu.syrrnight.workers.dev%2Fapi%2Fstats&query=%24.connectedListeners&style=for-the-badge&label=party%20listeners&labelColor=0d1117)](https://aveu.syrrnight.workers.dev/api/stats)
 
-[![GPL v3](https://img.shields.io/badge/license-GPL--3.0-black?style=flat-square)](LICENSE)
+[**Download**](#download) · [**Features**](#features) · [**Build from source**](#build-from-source) · [**Contribute**](#contributing) · [**Website**](https://aveu-syrrnight.syrrnight.workers.dev/)
 
-<img src="core/brand/banners/website-social-card.png" alt="aveu across Android, Android TV, web, and desktop" width="800">
+<img src="core/brand/banners/website-social-card.png" alt="aveu across Android, Android TV, desktop, and web" width="960">
 
 </div>
 
+---
+
 ## Features
 
-| Find what to play | Make it yours |
-| --- | --- |
-| **Discover music** through Explore, radio, search, moods, and genres. | **Shape playback** with synced lyrics, audio controls, and theme options. |
-| **Build a library** with songs, artists, playlists, and downloads. Android’s Local Only mode keeps library changes on the device while you listen online. | **Listen Together** in a shared room with a synchronized queue. |
-| **Take it to the TV** with an interface built for remote navigation. | **Use desktop integrations** such as Discord Rich Presence, Last.fm, playlist transfer, and a mini player. |
+<table>
+  <tr>
+    <td width="50%" valign="top">
 
-## Get aveu
+### Discovery and library
 
-[**Browse releases**](https://github.com/syrrnight/aveu/releases) for published downloads. To try a development APK for an Android phone, tablet, or TV, open a successful [Check workflow run](https://github.com/syrrnight/aveu/actions/workflows/check.yml) and download its aveu debug artifact.
+- **Explore and Radio** with new releases, moods, genres, and stations.
+- **Library and Replay** for liked songs, playlists, followed artists, and listening highlights.
+- **Local Only** keeps library edits on the device while streaming stays available. **Offline Only** switches to music already on the device.
+- **Hide AI-generated music** in supported catalog views using disclosure labels and known artist credits.
 
-| Platform | Source |
-| --- | --- |
-| Android phones and tablets | [Mobile app](app/android/mobile) |
-| Android TV and Google TV | [TV app](app/android/tv) |
-| Windows, macOS, and Linux | [Native Rust app](app/desktop) |
-| Web, Chromium, and Firefox | [Web player](app/web/app) · [Browser extension](app/web/extension) |
+    </td>
+    <td width="50%" valign="top">
+
+### Playback and sharing
+
+- **Synced lyrics and playback controls** with a choice of lyrics providers and audio settings.
+- **Listen Together** with synchronized playback, room links, and QR sharing.
+- **Android TV** with a layout built for the remote.
+- **Desktop integrations** including Discord Rich Presence, Last.fm, playlist transfer, and a mini player.
+
+    </td>
+  </tr>
+</table>
+
+Guest streaming depends on YouTube’s availability for the connection. Features vary by platform.
+
+---
+
+## Download
+
+[**Latest stable build**](https://github.com/syrrnight/aveu/releases/latest) · [**All releases and nightlies**](https://github.com/syrrnight/aveu/releases)
+
+| Platform | Release download | Source |
+| --- | --- | --- |
+| Android phones and tablets | `aveu-v*.apk` | [Mobile](app/android/mobile) |
+| Android TV and Google TV | `aveu-tv-v*.apk` | [TV](app/android/tv) |
+| Windows x86-64 | MSI installer or portable ZIP | [Windows](app/desktop/windows) |
+| macOS Apple silicon | DMG installer or portable ZIP | [macOS](app/desktop/macos) |
+| Linux x86-64 | Installer or portable tarball | [Linux](app/desktop/linux) |
+| Web | `aveu-web-*.zip` | [Web player](app/web/app) |
+
+The [Chromium and Firefox extensions](https://github.com/syrrnight/aveu/releases/tag/v1.0.0) are distributed with 1.0.0. The [Check workflow](https://github.com/syrrnight/aveu/actions/workflows/check.yml) also provides Android debug APKs.
+
+---
 
 ## Build from source
 
@@ -47,8 +81,14 @@ Android · Android TV · Windows · macOS · Linux · Web
 
 See the [contribution guide](CONTRIBUTING.md#local-checks) for the commands used to verify changes. Shared Kotlin, native audio, Rust, branding, and the Listen Together server live in [core](core).
 
-## Project links
+---
 
-[Contributing](CONTRIBUTING.md) · [Contributors](https://github.com/syrrnight/aveu/graphs/contributors) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## Contributing
+
+[Contributing guide](CONTRIBUTING.md) · [Report an issue](https://github.com/syrrnight/aveu/issues) · [Contributors](https://github.com/syrrnight/aveu/graphs/contributors) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
 
 Maintained by [night](https://github.com/syrrnight).
+
+## License
+
+aveu is an independent client. It is distributed under the [GNU General Public License v3.0](LICENSE). See the [third-party notices](THIRD_PARTY_NOTICES.md) for included code and assets.

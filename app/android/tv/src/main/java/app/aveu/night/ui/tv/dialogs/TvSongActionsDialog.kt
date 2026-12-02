@@ -260,7 +260,7 @@ private enum class SongSheet { Actions, Playlist, Sleep, Equalizer }
 internal suspend fun MediaController.startRadioStation(song: Song) {
     val related = YtMusicRepository.radio(song.videoId).getOrNull()
         ?.filterNot { it.videoId == song.videoId }
-        ?: return
+        .orEmpty()
     beginRadioQueue()
     val index = currentMediaItemIndex
     if (index >= 0 && currentMediaItem?.mediaId == song.videoId) {

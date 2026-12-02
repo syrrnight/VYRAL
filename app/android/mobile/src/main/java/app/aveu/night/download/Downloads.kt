@@ -17,6 +17,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import app.aveu.night.data.innertube.StreamResolver
 import app.aveu.night.data.model.Song
+import app.aveu.night.data.LocalSongEdits
 import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.settings.DownloadQuality
 import app.aveu.night.data.sources.SourceRegistry
@@ -965,7 +966,7 @@ object Downloads {
                 },
             )
         }
-        result
+        result.map { LocalSongEdits.apply(context, it) }
     }
 
     /**
@@ -1021,7 +1022,7 @@ object Downloads {
                     localDateAddedSeconds = dateAddedSeconds,
                     localDateModifiedSeconds = dateModifiedSeconds,
                 )
-            }
+            }.map { LocalSongEdits.apply(context, it) }
         }
 
     /**

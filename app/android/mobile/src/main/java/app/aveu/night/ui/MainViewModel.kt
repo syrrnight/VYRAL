@@ -59,6 +59,7 @@ import app.aveu.night.auth.WebSessionMode
 import app.aveu.night.auth.BrowserSession
 import app.aveu.night.data.model.Account
 import app.aveu.night.data.model.AccountChannel
+import app.aveu.night.data.model.AiMusicFilter
 import app.aveu.night.data.model.BrowseType
 import app.aveu.night.data.model.DetailPage
 import app.aveu.night.data.model.HomeShelf
@@ -190,26 +191,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val topPicksLoadingMore = _topPicksLoadingMore.asStateFlow()
     private val _radioStations = MutableStateFlow<List<Song>>(emptyList())
     val radioStations = _radioStations.asStateFlow()
+    private val _radioStationsLoading = MutableStateFlow(false)
+    val radioStationsLoading = _radioStationsLoading.asStateFlow()
     private var radioStationsJob: Job? = null
 
     fun randomizeRadio() {
         if (radioStationsJob?.isActive == true) return
         val identity = listenerKey()
+        _radioStationsLoading.value = true
         radioStationsJob = viewModelScope.launch {
-            val local = localTaste().songs
-            val homeState = if (_home.value is UiState.Loading && local.isEmpty() && (_history.value as? UiState.Success)?.data.isNullOrEmpty()) {
-                withTimeoutOrNull(8_000) { _home.first { it !is UiState.Loading } } ?: _home.value
-            } else _home.value
-            val home = (homeState as? UiState.Success)?.data.orEmpty().ifEmpty {
-                YtMusicRepository.exploreContent().getOrNull().orEmpty()
+            try {
+                val local = localTaste().songs
+                val homeState = if (_home.value is UiState.Loading && local.isEmpty() && (_history.value as? UiState.Success)?.data.isNullOrEmpty()) {
+                    withTimeoutOrNull(8_000) { _home.first { it !is UiState.Loading } } ?: _home.value
+                } else _home.value
+                val home = (homeState as? UiState.Success)?.data.orEmpty().ifEmpty {
+                    YtMusicRepository.exploreContent().getOrNull().orEmpty()
+                }
+                val homeSongs = home.flatMap(HomeShelf::items).mapNotNull { item -> item.videoId?.let { Song(videoId = it, title = item.title, artist = item.subtitle, thumbnailUrl = item.thumbnailUrl) } }
+                var candidates = ((_history.value as? UiState.Success)?.data.orEmpty() + local + homeSongs)
+                    .filterNot(AiMusicFilter::shouldHide)
+                if (candidates.isEmpty()) {
+                    candidates = YtMusicRepository.search("popular songs", SearchFilter.SONGS)
+                        .getOrNull().orEmpty().mapNotNull { result ->
+                            when (result) {
+                                is SearchResult.TopTrack -> result.song
+                                is SearchResult.Track -> result.song
+                                is SearchResult.Browse -> null
+                            }
+                        }
+                }
+                val seed = candidates.randomOrNull()
+                val related = seed?.let { YtMusicRepository.radio(it.videoId).getOrNull().orEmpty() }.orEmpty()
+                val old = _radioStations.value.map(Song::videoId).toSet()
+                val stations = (related + candidates).distinctBy(Song::videoId).shuffled().sortedBy { it.videoId in old }.take(12)
+                if (identity == listenerKey()) _radioStations.value = stations
+            } finally {
+                if (radioStationsJob === currentCoroutineContext()[Job]) _radioStationsLoading.value = false
             }
-            val homeSongs = home.flatMap(HomeShelf::items).mapNotNull { item -> item.videoId?.let { Song(videoId = it, title = item.title, artist = item.subtitle, thumbnailUrl = item.thumbnailUrl) } }
-            val candidates = (_history.value as? UiState.Success)?.data.orEmpty() + local + homeSongs
-            val seed = candidates.randomOrNull()
-            val related = seed?.let { YtMusicRepository.radio(it.videoId).getOrNull().orEmpty() }.orEmpty()
-            val old = _radioStations.value.map(Song::videoId).toSet()
-            val stations = (related + candidates).distinctBy(Song::videoId).shuffled().sortedBy { it.videoId in old }.take(12)
-            if (identity == listenerKey() && stations.isNotEmpty()) _radioStations.value = stations
         }
     }
 
@@ -1579,17 +1598,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * own page or its card, so there is always something on screen still
      * showing the old name.
      */
-    fun renamePlaylist(playlist: UserPlaylist, title: String) {
-        if (!requireSignIn()) return
+    fun renamePlaylist(playlist: UserPlaylist, title: String, onResult: (Boolean) -> Unit = {}) {
+        if (!requireSignIn()) return onResult(false)
         val name = title.trim()
-        if (name.isBlank() || name == playlist.title) return
+        if (name.isBlank() || name == playlist.title) return onResult(false)
         viewModelScope.launch {
             YtMusicRepository.renamePlaylist(playlist.playlistId, name).fold(
                 onSuccess = {
                     setPlaylistTitle(playlist, name)
                     libraryStale = true
+                    onResult(true)
                 },
-                onFailure = {},
+                onFailure = { onResult(false) },
             )
         }
     }
@@ -1824,6 +1844,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppSettings.offlineOnlyMode.drop(1).collect {
                 loadHome()
                 if (exploreRequested) loadExplore()
+            }
+        }
+        viewModelScope.launch {
+            AppSettings.hideAiMusic.drop(1).collect {
+                if (!AppSettings.offlineOnlyMode.value) {
+                    loadHome()
+                    if (exploreRequested) loadExplore()
+                    searchCache.evictAll()
+                    if (searchSubmitted) runSearch()
+                }
             }
         }
         // Explore waits for its tab (see [onExploreShown]): its category list
@@ -2226,7 +2256,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         topPicksMoreJob?.cancel()
         topPickSeeds.clear()
         _topPicksLoadingMore.value = false
-        val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
+        val file = File(
+            getApplication<Application>().filesDir,
+            if (AppSettings.hideAiMusic.value) "top_picks_filtered_v2.json" else TOP_PICKS_FILE,
+        )
         val slot = topPicksSlot()
         topPicksJob = viewModelScope.launch {
             val stored = withContext(Dispatchers.IO) {
@@ -2341,7 +2374,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ShelfItem(
                         title = playlist.title,
                         subtitle = context.getString(R.string.local_playlist_subtitle, playlist.songs.size),
-                        thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl },
+                        thumbnailUrl = playlist.artworkUri ?: playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl },
                         videoId = null,
                         browseId = playlist.browseId,
                     ),
@@ -3518,6 +3551,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retitleDetail(browseId: String, title: String) {
         if (title.isBlank()) return
         _detailStack.value = _detailStack.value.map { if (it.browseId == browseId) it.copy(title = title) else it }
+    }
+
+    fun reartDetail(browseId: String, artworkUri: String) {
+        if (artworkUri.isBlank()) return
+        _detailStack.value = _detailStack.value.map {
+            if (it.browseId == browseId) it.copy(thumbnailUrl = artworkUri) else it
+        }
+    }
+
+    fun updateLocalSongMetadata(updated: Song) {
+        val uri = updated.localUri ?: return
+        _detailStack.value = _detailStack.value.map { page ->
+            val state = page.songs as? UiState.Success ?: return@map page
+            page.copy(songs = UiState.Success(state.data.map { current ->
+                if (current.localUri == uri) current.copy(title = updated.title, thumbnailUrl = updated.thumbnailUrl)
+                else current
+            }))
+        }
     }
 
     fun reloadLocalDetail(browseId: String) {

@@ -30,6 +30,7 @@ import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
 import org.schabi.newpipe.extractor.exceptions.PaidContentException
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.exceptions.SoundCloudGoPlusContentException
 import org.schabi.newpipe.extractor.exceptions.UnsupportedContentInCountryException
 import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
@@ -1121,6 +1122,10 @@ object StreamResolver {
         is UnsupportedContentInCountryException -> "This track isn't available in your country"
         is PaidContentException -> "This track is paid content"
         is YoutubeMusicPremiumContentException -> "This track needs YouTube Music Premium"
+        // Retrying the same IP/session cannot satisfy YouTube's anti-bot
+        // challenge. The emulator returned this on all three identical
+        // NewPipe attempts, spending 8.5 seconds before the same refusal.
+        is SignInConfirmNotBotException -> "YouTube requires sign-in to verify this connection"
         is PrivateContentException -> "This track is private"
         is AccountTerminatedException -> "The channel behind this track was terminated"
         is SoundCloudGoPlusContentException -> "This track needs SoundCloud Go+"

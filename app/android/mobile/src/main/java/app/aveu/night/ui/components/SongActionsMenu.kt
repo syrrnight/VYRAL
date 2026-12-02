@@ -15,6 +15,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -32,11 +34,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -58,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +83,8 @@ import app.aveu.night.download.DownloadState
 import app.aveu.night.download.Downloads
 import app.aveu.night.playback.SleepTimer
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.LocalSongEdits
+import app.aveu.night.data.OfflinePlaylists
 import app.aveu.night.ui.components.thumbnailBorder
 import app.aveu.night.ui.theme.ArtworkPalette
 import kotlinx.coroutines.delay
@@ -84,6 +93,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import android.webkit.MimeTypeMap
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.ExportException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import java.io.File
+import android.media.MediaMetadataRetriever
 
 /**
  * Long-press menu for a track, in the shape music apps normally use.
@@ -199,11 +220,85 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    onMetadataSaved: (Song) -> Unit = {},
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
+    var ringtoneEdit by remember(song.videoId) { mutableStateOf<Pair<Song, Uri>?>(null) }
+    var editingSong by remember(song.localUri) { mutableStateOf(false) }
+    var editedTitle by remember(song.localUri) { mutableStateOf(song.title) }
+    var editedArtwork by remember(song.localUri) { mutableStateOf(song.thumbnailUrl?.let(Uri::parse)) }
+    val context = LocalContext.current
+    val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            editedArtwork = uri
+        }
+    }
     // A menu has no pages to swap, so Song Info opens as a dialog.
     if (showingSongInfo) SongInfoDialog(song) { showingSongInfo = false }
+    if (editingSong) {
+        AlertDialog(
+            onDismissRequest = { editingSong = false },
+            title = { Text("Edit song") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = editedTitle,
+                        onValueChange = { editedTitle = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                    )
+                    editedArtwork?.let { cover ->
+                        AsyncImage(
+                            model = cover,
+                            contentDescription = "Selected cover",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(14.dp)),
+                        )
+                    }
+                    TextButton(onClick = { artworkPicker.launch(arrayOf("image/*")) }) {
+                        Text("Choose cover from gallery")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editedTitle.isNotBlank(),
+                    onClick = {
+                        val updated = song.copy(title = editedTitle.trim(), thumbnailUrl = editedArtwork?.toString())
+                        runCatching {
+                            LocalSongEdits.save(context, song, updated.title, updated.thumbnailUrl)
+                            OfflinePlaylists.updateSong(song, updated.title, updated.thumbnailUrl)
+                            onMetadataSaved(updated)
+                        }.onSuccess {
+                            editingSong = false
+                            Toast.makeText(context, "Song updated", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, context.getString(R.string.failed), Toast.LENGTH_LONG).show()
+                        }
+                    },
+                ) { Text(stringResource(R.string.save_name)) }
+            },
+            dismissButton = { TextButton(onClick = { editingSong = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    ringtoneEdit?.let { (editedSong, source) ->
+        RingtoneEditorDialog(
+            song = editedSong,
+            source = source,
+            onDismiss = { ringtoneEdit = null },
+            onComplete = {
+                ringtoneEdit = null
+                Toast.makeText(context, R.string.ringtone_set, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
@@ -349,7 +444,13 @@ fun SongActionsMenu(
                 onClick = onAddToQueue,
             )
         }
-        DownloadRow(song, palette, isOffline, onDownload)
+        DownloadRow(
+            song,
+            palette,
+            isOffline,
+            onDownload,
+            onSetRingtone = { ringtoneEdit = song to it },
+        )
         onRemoveFromCache?.let {
             ActionRow(
                 icon = SfIcons.Trash,
@@ -394,6 +495,13 @@ fun SongActionsMenu(
         }
         ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
             showingSongInfo = true
+        }
+        if (isOffline) {
+            ActionRow(SfIcons.Pencil, "Edit song", accent = palette.accent) {
+                editedTitle = song.title
+                editedArtwork = song.thumbnailUrl?.let(Uri::parse)
+                editingSong = true
+            }
         }
 
         // The player's own: about the track playing right now rather than
@@ -495,7 +603,13 @@ private fun neutralMenuPalette(): ArtworkPalette {
  * arrangement the sleep timer row already uses.
  */
 @Composable
-private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean, onDownload: () -> Unit) {
+private fun DownloadRow(
+    song: Song,
+    palette: ArtworkPalette,
+    isOffline: Boolean,
+    onDownload: () -> Unit,
+    onSetRingtone: (Uri) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val active by Downloads.active.collectAsStateWithLifecycle()
@@ -574,30 +688,169 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
             icon = SfIcons.MusicNote,
             label = stringResource(R.string.set_as_ringtone),
             accent = palette.accent,
-        ) {
-            scope.launch {
+            onClick = { onSetRingtone(ringtoneSource) },
+        )
+    }
+}
+
+@Composable
+private fun RingtoneEditorDialog(
+    song: Song,
+    source: Uri,
+    onDismiss: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var durationMs by remember(source) { mutableIntStateOf(30_000) }
+    var startMs by remember(source) { mutableIntStateOf(0) }
+    var endMs by remember(source) { mutableIntStateOf(30_000) }
+    var busy by remember(source) { mutableStateOf(false) }
+    var playing by remember(source) { mutableStateOf(false) }
+    val player = remember(context, source) { ExoPlayer.Builder(context).build() }
+    DisposableEffect(player) { onDispose { player.release() } }
+
+    LaunchedEffect(source) {
+        val duration = withContext(Dispatchers.IO) {
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, source)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull()
+                } finally {
+                    retriever.release()
+                }
+            }.getOrNull()
+        }?.takeIf { it > 0 } ?: 30_000
+        durationMs = duration
+        endMs = minOf(duration, 30_000)
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Create ringtone") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text("Choose a section up to 30 seconds long.", style = MaterialTheme.typography.bodySmall)
+                Text("Start · ${formatRingtoneTime(startMs)}", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = startMs.toFloat(),
+                    onValueChange = { value ->
+                        startMs = value.toInt().coerceIn(0, (endMs - 1_000).coerceAtLeast(0))
+                        endMs = endMs.coerceAtMost(minOf(durationMs, startMs + 30_000))
+                    },
+                    valueRange = 0f..(durationMs - 1_000).coerceAtLeast(0).toFloat(),
+                )
+                Text("End · ${formatRingtoneTime(endMs)}", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = endMs.toFloat(),
+                    onValueChange = { value ->
+                        endMs = value.toInt().coerceIn(startMs + 1_000, minOf(durationMs, startMs + 30_000))
+                    },
+                    valueRange = (startMs + 1_000).coerceAtMost(durationMs).toFloat()..
+                        minOf(durationMs, startMs + 30_000).coerceAtLeast(startMs + 1_000).toFloat(),
+                )
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        val clipped = MediaItem.Builder()
+                            .setUri(source)
+                            .setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(startMs.toLong())
+                                    .setEndPositionMs(endMs.toLong())
+                                    .build(),
+                            )
+                            .build()
+                        player.stop()
+                        player.setMediaItem(clipped)
+                        player.prepare()
+                        player.play()
+                        playing = true
+                    },
+                ) { Text(if (playing) "Preview again" else "Preview selection") }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && endMs > startMs, onClick = {
                 if (!Settings.System.canWrite(context)) {
                     Toast.makeText(context, context.getString(R.string.ringtone_permission_required), Toast.LENGTH_LONG).show()
                     context.startActivity(
                         Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
-                    return@launch
+                    return@Button
                 }
-                runCatching {
-                    withContext(Dispatchers.IO) {
-                    installRingtone(context, ringtoneSource, song)
-                    }
-                }.onSuccess { ringtone ->
-                    RingtoneManager.setActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE, ringtone)
-                    Toast.makeText(context, context.getString(R.string.ringtone_set), Toast.LENGTH_SHORT).show()
-                }.onFailure {
-                    Toast.makeText(context, context.getString(R.string.ringtone_set_failed), Toast.LENGTH_SHORT).show()
+                busy = true
+                scope.launch {
+                    runCatching {
+                        val clippedFile = withContext(Dispatchers.IO) {
+                            trimRingtone(context, source, startMs.toLong(), endMs.toLong())
+                        }
+                        val ringtone = withContext(Dispatchers.IO) {
+                            installRingtone(context, Uri.fromFile(clippedFile), song)
+                        }
+                        RingtoneManager.setActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE, ringtone)
+                        clippedFile.delete()
+                    }.onSuccess { onComplete() }
+                        .onFailure {
+                            busy = false
+                            Toast.makeText(context, context.getString(R.string.ringtone_set_failed), Toast.LENGTH_LONG).show()
+                        }
                 }
+            }) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Set ringtone")
             }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+private fun formatRingtoneTime(milliseconds: Int): String =
+    "%d:%02d".format(Locale.ROOT, milliseconds / 60_000, milliseconds / 1_000 % 60)
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private suspend fun trimRingtone(context: android.content.Context, source: Uri, startMs: Long, endMs: Long): File =
+    withContext(Dispatchers.Main.immediate) {
+        suspendCancellableCoroutine { continuation ->
+            val directory = File(context.cacheDir, "ringtone-editor").apply { mkdirs() }
+            val output = File(directory, "ringtone-${System.currentTimeMillis()}.m4a")
+            val item = EditedMediaItem.Builder(
+                MediaItem.Builder()
+                    .setUri(source)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(startMs)
+                            .setEndPositionMs(endMs)
+                            .build(),
+                    )
+                    .build(),
+            ).setRemoveVideo(true).build()
+            val transformer = Transformer.Builder(context)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
+                        if (continuation.isActive) continuation.resume(output)
+                    }
+
+                    override fun onError(
+                        composition: androidx.media3.transformer.Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException,
+                    ) {
+                        output.delete()
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(exportException))
+                    }
+                })
+                .build()
+            transformer.start(item, output.path)
+            continuation.invokeOnCancellation { transformer.cancel() }
         }
     }
-}
 
 private fun installRingtone(context: android.content.Context, source: Uri, song: Song): Uri {
     val resolver = context.contentResolver

@@ -84,6 +84,7 @@ fun TvSettingsScreen(
     val localOnlyMode by AppSettings.localOnlyMode.collectAsState()
     val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsState()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
+    val hideAiMusic by AppSettings.hideAiMusic.collectAsState()
     val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsState()
 
     val automix by AppSettings.smartFadeEnabled.collectAsState()
@@ -450,6 +451,19 @@ fun TvSettingsScreen(
                     title = "Scrobbling",
                     onFocused = { blurb = "Last.fm and ListenBrainz." },
                     onClick = { sheet = SettingsSheet.Scrobbling },
+                )
+            }
+
+            item { TvListHeader("Miscellaneous") }
+            item {
+                val title = stringResource(R.string.hide_ai_music)
+                val subtitle = stringResource(R.string.hide_ai_music_subtitle)
+                TvListRow(
+                    title = title,
+                    leadingIcon = SfIcons.MusicOff,
+                    value = onOff(hideAiMusic),
+                    onFocused = { blurb = subtitle },
+                    onClick = { AppSettings.setHideAiMusic(!hideAiMusic) },
                 )
             }
 

@@ -54,10 +54,11 @@ fun TvRadioScreen(
     val history by viewModel.history.collectAsState()
     val mixes by viewModel.mixes.collectAsState()
     val randomStations by viewModel.radioStations.collectAsState()
+    val radioLoading by viewModel.radioStationsLoading.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(signedIn) {
-        viewModel.loadHistory()
+        if (signedIn) viewModel.loadHistory()
         viewModel.onMixesShown()
         viewModel.randomizeRadio()
         while (true) { delay(60_000); viewModel.randomizeRadio() }
@@ -78,7 +79,12 @@ fun TvRadioScreen(
         item(key = "randomize-radio", span = { GridItemSpan(maxLineSpan) }) {
             TvButton(text = "Randomize stations", onClick = viewModel::randomizeRadio)
         }
-        when (val state = if (randomStations.isNotEmpty()) UiState.Success(randomStations) else history) {
+        when (val state = when {
+            randomStations.isNotEmpty() -> UiState.Success(randomStations)
+            radioLoading -> UiState.Loading
+            signedIn -> history
+            else -> UiState.Success(emptyList())
+        }) {
             UiState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
                     TvActivityIndicator()
@@ -92,8 +98,8 @@ fun TvRadioScreen(
                 if (stations.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         TvEmptyState(
-                            title = "No Recent Tracks",
-                            message = "Listen to a few tracks to get radio stations here.",
+                            title = "No Stations Yet",
+                            message = "Choose Randomize stations to find music. Radio works without signing in.",
                         )
                     }
                 } else {

@@ -851,6 +851,19 @@ private fun AveuApp(
     // signal to focus the input field.
     var searchFocusRequested by remember { mutableStateOf(false) }
     val searchFieldFocus = remember { FocusRequester() }
+    var artworkTargetId by remember { mutableStateOf<String?>(null) }
+    val playlistArtworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val browseId = artworkTargetId
+        artworkTargetId = null
+        if (uri != null && browseId != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            OfflinePlaylists.setArtwork(browseId, uri.toString())
+            viewModel.reartDetail(browseId, uri.toString())
+            Toast.makeText(context, "Playlist cover updated", Toast.LENGTH_SHORT).show()
+        }
+    }
     // Invalidates an in-flight radio lookup when a later play request wins.
     var playRequestGeneration by remember { mutableIntStateOf(0) }
     // Starting radio from the item already playing must not replace that media
@@ -5038,6 +5051,7 @@ private fun AveuApp(
                 } else {
                     null
                 },
+                onMetadataSaved = viewModel::updateLocalSongMetadata,
             )
         }
         // ---- Now Playing ----
@@ -5437,7 +5451,7 @@ private fun AveuApp(
                             playlist.songs.size,
                             playlist.songs.size,
                         ),
-                        thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl }
+                        thumbnailUrl = playlist.artworkUri ?: playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl }
                             .takeUnless { playlist.isLiked },
                     )
                 }
@@ -5571,7 +5585,12 @@ private fun AveuApp(
                 // The live answer, not the one the target was built with.
                 target = target.copy(
                     playlist = playlist ?: offlineEditable?.let {
-                        UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
+                        UserPlaylist(
+                            playlistId = it.id,
+                            title = it.title,
+                            subtitle = "",
+                            thumbnailUrl = it.artworkUri ?: it.songs.firstNotNullOfOrNull { song -> song.thumbnailUrl },
+                        )
                     } ?: importEditable?.let {
                         UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
                     },
@@ -5688,8 +5707,12 @@ private fun AveuApp(
                 },
                 onRename = playlist?.let { p ->
                     { name: String ->
-                        browseActions = null
-                        viewModel.renamePlaylist(p, name)
+                        viewModel.renamePlaylist(p, name) { renamed ->
+                            browseActions = null
+                            if (!renamed) {
+                                Toast.makeText(context, context.getString(R.string.failed), Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 } ?: offlineEditable?.let { p ->
                     { name: String ->
@@ -5702,6 +5725,13 @@ private fun AveuApp(
                         browseActions = null
                         app.aveu.night.data.spotify.LocalPlaylistStore.renamePlaylist(p.browseId, name.trim())
                         viewModel.retitleDetail(p.browseId, name.trim())
+                    }
+                },
+                onChangeArtwork = offlineEditable?.let { p ->
+                    {
+                        browseActions = null
+                        artworkTargetId = p.browseId
+                        playlistArtworkPicker.launch(arrayOf("image/*"))
                     }
                 },
                 onReorder = playlist?.let { p ->

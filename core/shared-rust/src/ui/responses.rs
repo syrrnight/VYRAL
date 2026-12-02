@@ -312,6 +312,7 @@ impl App {
             Resp::Explore(_) => self.load_offline_pages(),
             Resp::YoutubeSearch { query, tracks } => self.youtube_results = Some((query, tracks)),
             Resp::RadioSearch { query, tracks } => self.radio_search.receive(query, tracks),
+            Resp::RadioSeeds(tracks) => self.radio_search.receive_seeds(tracks),
             Resp::Search(r) => {
                 if self.smoke.as_ref() == Some(&r.query) {
                     self.smoke = None;

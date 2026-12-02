@@ -6,6 +6,7 @@ import app.aveu.night.data.model.AccountChannel
 import app.aveu.night.data.model.ArtistNameIndex
 import app.aveu.night.data.model.ArtistPage
 import app.aveu.night.data.model.ArtistRef
+import app.aveu.night.data.model.AiMusicFilter
 import app.aveu.night.data.model.completeArtistCredits
 import app.aveu.night.data.model.BrowseItem
 import app.aveu.night.data.model.BrowseType
@@ -184,6 +185,7 @@ object InnertubeParser {
 
         val subtitle = columns.getOrNull(1)
             .o("musicResponsiveListItemFlexColumnRenderer").o("text").runs()
+        if (AiMusicFilter.shouldHide(renderer, title, subtitle)) return null
         // A playlist/album billed as a video chart/compilation — "N videos"
         // in the subtitle, or "video" right in the title, e.g. "Daily Top
         // Music Videos" — would have every row dropped by
@@ -239,6 +241,7 @@ object InnertubeParser {
         val parsed = sections.mapNotNull { section ->
             val grid = section.o("gridRenderer") ?: return@mapNotNull null
             val title = grid.o("header").o("gridHeaderRenderer").o("title").runs()
+            if (isHanukkahCategory(title)) return@mapNotNull null
             val items = grid.a("items").orEmpty().mapNotNull { item ->
                 val button = item.o("musicNavigationButtonRenderer") ?: return@mapNotNull null
                 val endpoint = button.o("clickCommand").o("browseEndpoint")
@@ -253,7 +256,7 @@ object InnertubeParser {
                     params = endpoint.s("params"),
                     stripeColor = button.o("solid").s("leftStripeColor")?.toLongOrNull(),
                 )
-            }
+            }.filterNot { isHanukkahCategory(it.title) }
             if (title.isBlank() || items.isEmpty()) null else MoodGenreSection(title, items)
         }
         return parsed.filterIndexed { index, section ->
@@ -262,6 +265,12 @@ object InnertubeParser {
             val shortcuts = section.items.any { (it.browseId to it.params) in later }
             !shortcuts && !section.title.equals("For you", ignoreCase = true)
         }
+    }
+
+    private fun isHanukkahCategory(title: String): Boolean {
+        val normalized = title.lowercase().filter(Char::isLetterOrDigit)
+        return listOf("hanukkah", "hannukah", "chanukah", "hanuka", "chanuka", "hanukka")
+            .any(normalized::startsWith)
     }
 
     /**
@@ -301,7 +310,14 @@ object InnertubeParser {
             parseTwoRowItem(item.o("musicTwoRowItemRenderer"))
                 ?: parseResponsiveListItem(item.o("musicResponsiveListItemRenderer"))
                     ?.let { song ->
-                        ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null, isVideo = song.isVideo)
+                        ShelfItem(
+                            song.title,
+                            song.artist,
+                            song.thumbnailUrl,
+                            song.videoId,
+                            null,
+                            isVideo = song.isVideo,
+                        )
                     }
                 // A chart row with nothing to play — "Top artists" lists the
                 // artist alone, no track — falls through parseResponsiveListItem
@@ -715,6 +731,7 @@ object InnertubeParser {
         val subtitleRuns = columns.getOrNull(1)
             .o("musicResponsiveListItemFlexColumnRenderer").o("text").a("runs").orEmpty()
         val subtitle = subtitleRuns.joinToString("") { it.s("text").orEmpty() }
+        if (AiMusicFilter.shouldHide(renderer, title, subtitle, fallback.artistName, fallback.artistId)) return null
         val parts = subtitle.split(" • ").filter { it.isNotBlank() }
         // A search row states its runtime in the subtitle; an album's own rows
         // do not — the release is billed once in the header and the per-track
@@ -815,6 +832,7 @@ object InnertubeParser {
             ?: return null
         val title = renderer.o("title").runs()
         if (title.isBlank()) return null
+        if (AiMusicFilter.shouldHide(renderer, title, show)) return null
         return Song(
             videoId = videoId,
             title = title,
@@ -879,6 +897,7 @@ object InnertubeParser {
 
         val subtitleRuns = renderer.o("subtitle").a("runs").orEmpty()
         val subtitle = subtitleRuns.joinToString("") { it.s("text").orEmpty() }
+        if (AiMusicFilter.shouldHide(renderer, title, subtitle)) return null
         val parts = subtitle.split(" • ").filter { it.isNotBlank() }
         val duration = parts.lastOrNull()?.takeIf { it.matches(DURATION) }
         val rowType = parts.firstOrNull { it.lowercase(Locale.ROOT) in TYPE_WORDS }
@@ -955,6 +974,7 @@ object InnertubeParser {
         if (title.isBlank()) return null
         val subtitle = renderer.o("subtitle").runs()
         if (VIDEO_WORD.containsMatchIn(title) || VIDEO_WORD.containsMatchIn(subtitle)) return null
+        if (AiMusicFilter.shouldHide(renderer, title, subtitle)) return null
 
         return BrowseItem(
             browseId = browseId,
@@ -994,6 +1014,7 @@ object InnertubeParser {
         val subtitle = columns.getOrNull(1)
             .o("musicResponsiveListItemFlexColumnRenderer").o("text").runs()
 
+        if (AiMusicFilter.shouldHide(renderer, title, subtitle)) return null
         val thumbnails = renderer.o("thumbnail").o("musicThumbnailRenderer")
             .o("thumbnail").a("thumbnails")
         return ShelfItem(
@@ -1326,7 +1347,12 @@ object InnertubeParser {
      * [preferVideo] is the other way round: a pair comes back as its music
      * video, for a queue that plays on from a video.
      */
-    fun parseWatchQueue(root: JsonElement, preferAudio: Boolean = false, preferVideo: Boolean = false): List<Song> {
+    fun parseWatchQueue(
+        root: JsonElement,
+        preferAudio: Boolean = false,
+        preferVideo: Boolean = false,
+        filterAiMusic: Boolean = true,
+    ): List<Song> {
         val out = LinkedHashMap<String, Song>()
         // Each pair stands in the queue as one row: the audio half where
         // there is one, and the other half dropped.
@@ -1346,7 +1372,11 @@ object InnertubeParser {
         collectRenderers(root, "playlistPanelVideoRenderer").forEach { found ->
             val foundId = found.s("videoId") ?: return@forEach
             if (foundId in dropped) return@forEach
-            val song = panelSong(replacements[foundId] ?: found) ?: return@forEach
+            val row = replacements[foundId] ?: found
+            if (filterAiMusic && (AiMusicFilter.shouldHide(found) || (row !== found && AiMusicFilter.shouldHide(row)))) {
+                return@forEach
+            }
+            val song = panelSong(row) ?: return@forEach
             out[song.videoId] = song
         }
         return out.values.toList()
@@ -1685,6 +1715,7 @@ object InnertubeParser {
         val thumbnails = renderer.o("thumbnailRenderer").o("musicThumbnailRenderer")
             .o("thumbnail").a("thumbnails")
         val subtitle = renderer.o("subtitle").runs()
+        if (AiMusicFilter.shouldHide(renderer, title, subtitle)) return null
         // A card with no browse target is a playable track, not an album,
         // playlist or artist; widescreen art on one of those means it's a
         // music-video upload rather than the catalogue track, which the

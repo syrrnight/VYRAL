@@ -43,6 +43,17 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     }
     ui.set_opacity(0.15 + 0.85 * t);
     let page = app.page.clone();
+    match &page {
+        Page::Settings => {
+            settings(app, ui, Some(super::SettingsPane::Appearance));
+            return;
+        }
+        Page::Setting(pane) => {
+            settings(app, ui, Some(*pane));
+            return;
+        }
+        _ => {}
+    }
     let mut area = egui::ScrollArea::vertical()
         .id_salt(("page", &page))
         .auto_shrink(false);
@@ -74,8 +85,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
             Page::Artist(id) => artist(app, ui, id, now),
             Page::Library(tab) => library(app, ui, *tab, now),
             Page::Downloads => downloads(app, ui, now),
-            Page::Settings => settings(app, ui, Some(super::SettingsPane::Appearance)),
-            Page::Setting(pane) => settings(app, ui, Some(*pane)),
+            Page::Settings | Page::Setting(_) => unreachable!("settings pages are rendered above"),
             Page::Transfer => super::transfer::page(app, ui, now),
             Page::Jam => super::jam::page(app, ui),
             Page::Replay => replay_page(app, ui),
@@ -137,6 +147,7 @@ impl Rows {
             pick: false,
             selected: None,
             remove: None,
+            local_playlist_id: None,
         }
     }
 }
@@ -310,6 +321,7 @@ struct ListCtx<'a> {
     sel: &'a mut Selection,
     page: &'a Page,
     own: bool,
+    local_playlist_id: Option<&'a str>,
     index_map: Option<&'a [usize]>,
 }
 
@@ -328,6 +340,7 @@ fn list(
         sel,
         page,
         own,
+        local_playlist_id,
         index_map,
     } = cx;
     let selecting = sel.on(page);
@@ -339,6 +352,7 @@ fn list(
         let o = RowOpts {
             selected: selecting.then(|| sel.rows.contains(&index)),
             remove: own.then_some(index),
+            local_playlist_id: local_playlist_id.map(str::to_owned),
             ..rows.opts(liked, t, number(i, t), show_album)
         };
         if track_row(ui, t, &o, acts).clicked() {
@@ -1591,6 +1605,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             sel: &mut app.selection,
             page: &app.page,
             own,
+            local_playlist_id: local_playlist.then_some(id),
             index_map: Some(&indices),
         },
         acts,
@@ -1978,6 +1993,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     sel: &mut app.selection,
                     page: &app.page,
                     own: false,
+                    local_playlist_id: None,
                     index_map: Some(&indices),
                 },
                 &mut app.actions,
@@ -2035,6 +2051,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     sel: &mut app.selection,
                     page: &app.page,
                     own: false,
+                    local_playlist_id: None,
                     index_map: Some(&indices),
                 },
                 &mut app.actions,
@@ -2092,6 +2109,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     sel: &mut app.selection,
                     page: &app.page,
                     own: false,
+                    local_playlist_id: None,
                     index_map: Some(&indices),
                 },
                 &mut app.actions,
@@ -3245,85 +3263,274 @@ fn downloads(app: &mut App, ui: &mut Ui, now: f64) {
             sel: &mut app.selection,
             page: &app.page,
             own: false,
+            local_playlist_id: None,
             index_map: None,
         },
         &mut app.actions,
     );
 }
 
+const SETTINGS_RAIL_WIDTH: f32 = 220.0;
+const SETTINGS_RAIL_GAP: f32 = 24.0;
+const SETTINGS_SIDE_BY_SIDE_MIN: f32 = 820.0;
+const SETTINGS_PLAYER_CLEARANCE: f32 = 96.0;
+const SETTINGS_ROW_MIN_HEIGHT: f32 = 18.0;
+
 fn settings(app: &mut App, ui: &mut Ui, pane: Option<super::SettingsPane>) {
-    let avail = ui.available_width();
-    let w = avail.min(1120.0);
+    let full = ui.available_rect_before_wrap();
+    let w = full.width().min(1120.0);
+    let left = full.left() + ((full.width() - w) / 2.0).max(0.0);
+    let rect = Rect::from_min_size(pos2(left, full.top()), vec2(w, full.height()));
+    let mut root = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
     let mut selected_pane = pane.unwrap_or(super::SettingsPane::Appearance);
-    ui.horizontal(|ui| {
-        ui.add_space(((avail - w) / 2.0).max(0.0));
-        ui.vertical(|ui| {
-            ui.set_width(w);
-            page_title(ui, "Settings");
-            ui.add_space(12.0);
-            egui::Frame::new()
-                .fill(theme::glass(0.07))
-                .corner_radius(8.0)
-                .inner_margin(egui::Margin::symmetric(12, 5))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 28.0), Sense::hover());
-                        glyphs::draw(ui, r.center(), 16.0, glyphs::SEARCH, theme::text_dim());
-                        ui.add_sized(
-                            vec2((ui.available_width() - 4.0).max(100.0), 28.0),
-                            egui::TextEdit::singleline(&mut app.settings_search)
-                                .frame(egui::Frame::NONE)
-                                .hint_text("Search settings…"),
-                        );
-                    });
-                });
-            ui.add_space(12.0);
-            let mut next = None;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                for (candidate, title, desc) in PANES {
-                    ui.horizontal(|ui| {
-                        let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), Sense::hover());
-                        glyphs::draw(ui, rect.center(), 15.0, pane_icon(candidate), theme::text_dim());
-                        let button = chip(ui, title, selected_pane == candidate).on_hover_text(desc);
-                        if button.clicked() { next = Some(candidate); }
-                    });
-                }
+
+    page_title(&mut root, "Settings");
+    root.add_space(12.0);
+    egui::Frame::new()
+        .fill(theme::glass(0.07))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(12, 5))
+        .show(&mut root, |ui| {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(20.0, 28.0), Sense::hover());
+                glyphs::draw(ui, r.center(), 16.0, glyphs::SEARCH, theme::text_dim());
+                ui.add_sized(
+                    vec2((ui.available_width() - 4.0).max(100.0), 28.0),
+                    egui::TextEdit::singleline(&mut app.settings_search)
+                        .frame(egui::Frame::NONE)
+                        .hint_text("Search settings…"),
+                );
             });
-            if let Some(next) = next {
-                if app.page != Page::Setting(next) {
-                    app.page = Page::Setting(next);
-                    app.page_loaded();
+        });
+    root.add_space(12.0);
+
+    let rail_height = rect.bottom() - SETTINGS_PLAYER_CLEARANCE - root.cursor().top();
+    let side_by_side = w >= SETTINGS_SIDE_BY_SIDE_MIN
+        && rail_height >= SETTINGS_ROW_MIN_HEIGHT * PANES.len() as f32;
+    if !side_by_side {
+        if let Some(next) = settings_pane_picker(&mut root, selected_pane, true) {
+            settings_select(app, next);
+            selected_pane = next;
+        }
+        root.add_space(10.0);
+    }
+
+    let body = root
+        .available_rect_before_wrap()
+        .with_max_y(rect.bottom() - SETTINGS_PLAYER_CLEARANCE);
+    if body.height() > 0.0 {
+        if side_by_side {
+            let rail_rect = Rect::from_min_max(
+                body.min,
+                pos2(body.left() + SETTINGS_RAIL_WIDTH, body.bottom()),
+            );
+            let mut rail = root.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rail_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            rail.set_width(SETTINGS_RAIL_WIDTH);
+            rail.spacing_mut().item_spacing.y = 0.0;
+            let row_height = (body.height() / PANES.len() as f32).min(40.0);
+            let mut next = None;
+            for (candidate, _, _) in PANES {
+                if settings_category_row_sized(
+                    &mut rail,
+                    candidate,
+                    selected_pane == candidate,
+                    row_height,
+                )
+                .clicked()
+                {
+                    next = Some(candidate);
                 }
+            }
+            if let Some(next) = next {
+                settings_select(app, next);
                 selected_pane = next;
             }
-            ui.add_space(8.0);
-            let query = app.settings_search.trim().to_lowercase();
-            ui.ctx().data_mut(|d| {
-                d.insert_temp(egui::Id::unique("settings-search-query"), query.clone());
-                d.insert_temp(egui::Id::unique("settings-search-matches"), 0usize);
-                d.insert_temp(egui::Id::unique("settings-view"), true);
+
+            let content_rect = Rect::from_min_max(
+                pos2(
+                    body.left() + SETTINGS_RAIL_WIDTH + SETTINGS_RAIL_GAP,
+                    body.top(),
+                ),
+                body.max,
+            );
+            let mut content = root.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(content_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            show_settings_content(app, &mut content, selected_pane);
+        } else {
+            show_settings_content(app, &mut root, selected_pane);
+        }
+    }
+    ui.advance_cursor_after_rect(rect);
+}
+
+fn pane_title(pane: super::SettingsPane) -> &'static str {
+    PANES
+        .iter()
+        .find(|(candidate, _, _)| *candidate == pane)
+        .map_or("Appearance", |(_, title, _)| *title)
+}
+
+fn settings_select(app: &mut App, pane: super::SettingsPane) {
+    if app.page != Page::Setting(pane) {
+        app.page = Page::Setting(pane);
+        app.page_loaded();
+    }
+}
+
+fn settings_category_row_sized(
+    ui: &mut Ui,
+    pane: super::SettingsPane,
+    selected: bool,
+    height: f32,
+) -> egui::Response {
+    let (_, title, description) = PANES
+        .iter()
+        .find(|(candidate, _, _)| *candidate == pane)
+        .expect("every settings pane has a navigation label");
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let response = widgets::named(response, *title)
+        .on_hover_text(*description)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hovered = theme::anim_bool(
+        ui.ctx(),
+        response.id.with("hover"),
+        response.hovered(),
+        0.14,
+    );
+    if selected || hovered > 0.0 {
+        ui.painter().rect_filled(
+            rect,
+            9.0,
+            theme::glass(0.10 * selected as u8 as f32 + 0.06 * hovered),
+        );
+    }
+    let ink = theme::lerp_color(
+        theme::text_dim(),
+        theme::text(),
+        hovered.max(selected as u8 as f32),
+    );
+    glyphs::draw(
+        ui,
+        pos2(rect.left() + 17.0, rect.center().y),
+        (height * 0.42).clamp(12.0, 15.0),
+        pane_icon(pane),
+        ink,
+    );
+    widgets::text_at(
+        ui,
+        pos2(rect.left() + 36.0, rect.center().y - height * 0.22),
+        title,
+        if selected {
+            theme::semibold((height * 0.38).clamp(11.5, 13.5))
+        } else {
+            theme::regular((height * 0.38).clamp(11.5, 13.5))
+        },
+        ink,
+        rect.width() - 46.0,
+    );
+    response
+}
+
+pub(super) fn settings_pane_picker(
+    ui: &mut Ui,
+    selected_pane: super::SettingsPane,
+    include_account: bool,
+) -> Option<super::SettingsPane> {
+    let width = ui.available_width();
+    let button = dropdown_button(ui, pane_title(selected_pane), width, "Settings category");
+    let mut next = None;
+    egui::Popup::menu(&button).show(|menu| {
+        menu.set_min_width(width);
+        menu.spacing_mut().item_spacing = vec2(0.0, 2.0);
+        let includes = |pane| {
+            include_account
+                || !matches!(pane, super::SettingsPane::Account | super::SettingsPane::Shortcuts)
+        };
+        let count = PANES.iter().filter(|(pane, _, _)| includes(*pane)).count() as f32;
+        let max_height = (ui.ctx().content_rect().height() - 120.0).clamp(180.0, 420.0);
+        let row_height = ((max_height - 2.0 * (count - 1.0)) / count).clamp(24.0, 40.0);
+        egui::ScrollArea::vertical()
+            .id_salt("settings-category-picker")
+            .max_height(max_height)
+            .show(menu, |menu| {
+                for (candidate, _, _) in PANES {
+                    if includes(candidate)
+                        && settings_category_row_sized(menu, candidate, selected_pane == candidate, row_height)
+                            .clicked()
+                    {
+                        next = Some(candidate);
+                        menu.close();
+                    }
+                }
             });
-            settings_pane(app, ui, selected_pane);
-            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("settings-view"), false));
-            let matches = ui.ctx().data(|d| d.get_temp::<usize>(egui::Id::unique("settings-search-matches")).unwrap_or(0));
+    });
+    next
+}
+
+fn show_settings_content(app: &mut App, ui: &mut Ui, pane: super::SettingsPane) {
+    let query = app.settings_search.trim().to_lowercase();
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(egui::Id::unique("settings-search-query"), query.clone());
+        d.insert_temp(egui::Id::unique("settings-search-matches"), 0usize);
+        d.insert_temp(egui::Id::unique("settings-view"), true);
+    });
+    egui::ScrollArea::vertical()
+        .id_salt(("settings-pane", pane))
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            settings_pane(app, ui, pane);
+            let matches = ui.ctx().data(|d| {
+                d.get_temp::<usize>(egui::Id::unique("settings-search-matches"))
+                    .unwrap_or(0)
+            });
             if !query.is_empty() && matches == 0 {
                 ui.add_space(12.0);
-                ui.label(RichText::new("No matching settings in this section. Choose another section or clear the search.").color(theme::text_dim()));
+                ui.label(
+                    RichText::new(
+                        "No matching settings in this section. Choose another section or clear the search.",
+                    )
+                    .color(theme::text_dim()),
+                );
             }
             ui.add_space(36.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 16.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(
+                vec2(ui.available_width(), 16.0),
+                Sense::hover(),
+            );
             let line = format!("aveu {} maintained by night", env!("CARGO_PKG_VERSION"));
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, line, theme::regular(11.5), theme::text_dim());
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                line,
+                theme::regular(11.5),
+                theme::text_dim(),
+            );
             ui.add_space(12.0);
             ui.vertical_centered(|ui| {
-                if pill(ui, "GitHub", None, false).on_hover_text("Open the source code").clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(env!("CARGO_PKG_REPOSITORY")));
+                if pill(ui, "GitHub", None, false)
+                    .on_hover_text("Open the source code")
+                    .clicked()
+                {
+                    ui.ctx()
+                        .open_url(egui::OpenUrl::new_tab(env!("CARGO_PKG_REPOSITORY")));
                 }
             });
             ui.add_space(40.0);
         });
-    });
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::unique("settings-view"), false));
 }
 
 pub(super) const PANES: [(super::SettingsPane, &str, &str); 11] = {
@@ -3497,6 +3704,30 @@ pub(super) fn settings_pane(app: &mut App, ui: &mut Ui, pane: super::SettingsPan
 }
 
 pub(super) fn settings_updates(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Content", None);
+    settings_card(ui, |ui| {
+        setting_row(
+            ui,
+            "Hide AI-generated music",
+            Some("Hide tracks labeled as AI-generated and known AI music channels."),
+            |ui| {
+                if toggle(ui, &mut app.hide_ai_music, "Hide AI-generated music").changed() {
+                    crate::ytm::set_hide_ai_music(app.hide_ai_music);
+                    if !app.offline_only {
+                        app.home = None;
+                        app.explore = None;
+                    }
+                    app.search = None;
+                    app.youtube_results = None;
+                    app.youtube_asked.clear();
+                    app.mood = None;
+                    if !app.offline_only && let Some(query) = app.radio_search.reset_catalog() {
+                        app.backend.request(crate::backend::Req::RadioSearch(query));
+                    }
+                }
+            },
+        );
+    });
     section_label(ui, "Software updates", None);
     settings_card(ui, |ui| {
         setting_row(
@@ -5573,6 +5804,61 @@ fn keycap(ui: &Ui, right: egui::Pos2, key: &str) -> f32 {
     ui.painter()
         .galley(rect.center() - g.size() / 2.0, g, theme::text());
     rect.left()
+}
+
+#[cfg(test)]
+mod settings_picker_tests {
+    use super::*;
+    use crate::ui::SettingsPane;
+
+    #[test]
+    fn compact_settings_and_onboarding_can_select_miscellaneous_without_scrolling() {
+        for include_account in [true, false] {
+            let ctx = egui::Context::default();
+            theme::install_style(&ctx);
+            theme::install_fonts(&ctx, "inter");
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(760.0, 480.0));
+            let mut selected = SettingsPane::Appearance;
+            let mut frame = |events| {
+                let mut frame = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.add_space(200.0);
+                        ui.set_max_width(480.0);
+                        if let Some(pane) = settings_pane_picker(ui, selected, include_account) {
+                            selected = pane;
+                        }
+                    },
+                );
+                frame.textures_delta.clear();
+                frame
+            };
+            let click = |position, pressed| egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![]);
+            let picker = pos2(100.0, 218.0);
+            frame(vec![egui::Event::PointerMoved(picker), click(picker, true)]);
+            frame(vec![click(picker, false)]);
+            let menu = frame(vec![]);
+            let miscellaneous = menu.shapes.iter().find_map(|paint| {
+                let egui::Shape::Text(text) = &paint.shape else { return None };
+                let bounds = text.galley.rect.translate(text.pos.to_vec2());
+                (text.galley.text() == "Miscellaneous" && paint.clip_rect.contains_rect(bounds))
+                    .then_some(bounds.center())
+            }).expect("the whole Miscellaneous menu item is visible at the minimum window size");
+            frame(vec![egui::Event::PointerMoved(miscellaneous), click(miscellaneous, true)]);
+            frame(vec![click(miscellaneous, false)]);
+            assert_eq!(selected, SettingsPane::Miscellaneous);
+        }
+    }
 }
 
 #[cfg(test)]

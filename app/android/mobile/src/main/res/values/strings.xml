@@ -279,6 +279,8 @@
     <string name="theme_dark" translatable="false">Dark</string>
     <string name="nightly_updates" translatable="false">Nightly updates</string>
     <string name="nightly_updates_subtitle" translatable="false">Receive preview builds before stable releases. Restart aveu to check the selected channel.</string>
+    <string name="hide_ai_music" translatable="false">Hide AI-generated music</string>
+    <string name="hide_ai_music_subtitle" translatable="false">Hide tracks and recommendations identified as AI-generated.</string>
     <string name="wifi_only_downloads" translatable="false">Download only over Wi-Fi</string>
     <string name="onboarding_preferences_title" translatable="false">Make aveu yours</string>
     <string name="onboarding_preferences_body" translatable="false">Choose your defaults now. Every choice can be changed later in Settings.</string>

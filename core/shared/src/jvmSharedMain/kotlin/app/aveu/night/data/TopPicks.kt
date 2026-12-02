@@ -1,6 +1,7 @@
 package app.aveu.night.data
 
 import app.aveu.night.data.DebugLog as Log
+import app.aveu.night.data.model.AiMusicFilter
 import app.aveu.night.data.model.ArtistPage
 import app.aveu.night.data.model.ArtistRef
 import app.aveu.night.data.model.HomeShelf
@@ -61,7 +62,7 @@ object TopPicks {
 
     suspend fun more(home: List<HomeShelf>, shown: List<TopPick>, usedSeeds: Set<String>, local: List<Song> = emptyList()): More = coroutineScope {
         val seen = shown.mapNotNull { it.watch?.videoId }.toSet()
-        var seeds = (shown.mapNotNull { it.watch?.videoId } + local.map(Song::videoId) + home.flatMap(HomeShelf::items).mapNotNull(ShelfItem::videoId))
+        var seeds = (shown.mapNotNull { it.watch?.videoId } + local.filterNot(AiMusicFilter::shouldHide).map(Song::videoId) + home.flatMap(HomeShelf::items).mapNotNull(ShelfItem::videoId))
             .distinct().filterNot { it in usedSeeds }.shuffled().take(3)
         var catalogue = emptyList<ShelfItem>()
         if (seeds.isEmpty()) {
@@ -74,7 +75,7 @@ object TopPicks {
     }
 
     internal fun recommendations(tracks: List<Song>, seen: Set<String>): List<TopPick> = tracks.distinctBy(Song::videoId)
-        .filterNot { it.videoId in seen || it.videoId.isBlank() }.shuffled().take(24).map { song ->
+        .filterNot { it.videoId in seen || it.videoId.isBlank() || AiMusicFilter.shouldHide(it) }.shuffled().take(24).map { song ->
             TopPick(kind = TopPickKind.RECOMMENDATION, title = song.title, subtitle = song.artist,
                 images = listOfNotNull(song.thumbnailUrl), watch = WatchTarget("RDAMVM${song.videoId}", song.videoId))
         }
@@ -92,13 +93,17 @@ object TopPicks {
 
     suspend fun build(
         homeShelves: List<HomeShelf>,
-        local: LocalTaste,
+        localTaste: LocalTaste,
         now: LocalDateTime = LocalDateTime.now(),
     ): List<TopPick> = coroutineScope {
         val historyAsync = async { YtMusicRepository.recentHistory().getOrNull().orEmpty() }
         val mixesAsync = async { findMixes(homeShelves) }
 
-        val history = historyAsync.await()
+        val history = historyAsync.await().filterNot(AiMusicFilter::shouldHide)
+        val local = if (AiMusicFilter.hideGenerated.value) localTaste.copy(
+            artists = localTaste.artists.filterNot { AiMusicFilter.isGenerated(it.name, it.browseId) },
+            songs = localTaste.songs.filterNot(AiMusicFilter::shouldHide),
+        ) else localTaste
         val ranked = weightedSample(rankArtists(history, local.artists).take(ARTIST_POOL), ARTISTS)
         val pages = ranked.map { artist ->
             async { YtMusicRepository.artistLanding(artist.browseId!!).getOrNull() }

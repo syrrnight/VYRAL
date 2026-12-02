@@ -558,6 +558,14 @@ fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
     if (items.isEmpty()) null else shelf.copy(items = items)
 }
 
+fun List<HomeShelf>.withoutDuplicateSongs(): List<HomeShelf> {
+    val seen = hashSetOf<String>()
+    return mapNotNull { shelf ->
+        val items = shelf.items.filter { item -> item.videoId?.let(seen::add) != false }
+        shelf.copy(items = items).takeIf { items.isNotEmpty() }
+    }
+}
+
 /**
  * The layout a shelf of [items] gets, as the web player decides it: rows when
  * YouTube itself listed tracks as rows (or the shelf is Listen again, which the

@@ -139,6 +139,11 @@ pub enum Action {
     DownloadAll(String, Vec<Target>),
     NewPlaylist(Vec<Track>),
     EditPlaylist,
+    EditLocalTrack {
+        playlist_id: String,
+        index: usize,
+        track: Track,
+    },
     Collaborate,
     DeletePlaylist,
     SaveCollection(String, bool),
@@ -161,6 +166,13 @@ enum Dialog {
         title: String,
         description: String,
         privacy: Option<String>,
+    },
+    EditLocalTrack {
+        playlist_id: String,
+        index: usize,
+        track: Track,
+        title: String,
+        artwork_path: Option<String>,
     },
     ConfirmDelete {
         id: String,
@@ -369,6 +381,7 @@ pub struct App {
     liked: HashSet<String>,
     local_only: bool,
     offline_only: bool,
+    pub(super) hide_ai_music: bool,
     local_library: local_library::LocalLibrary,
     local_sync_inflight: Option<crate::model::PendingLibraryChange>,
     playlist_sync_inflight: Option<(String, u64)>,
@@ -562,7 +575,9 @@ impl App {
     ) -> Self {
         let get = |k: &str| storage.and_then(|s| s.get_string(k));
         let offline_only = get("offline_only_mode").is_some_and(|v| v == "1");
+        let hide_ai_music = get("hide_ai_music").is_none_or(|v| v == "1");
         backend.set_offline_only(offline_only);
+        crate::ytm::set_hide_ai_music(hide_ai_music);
         titlebar::set_mac(get("window_buttons").is_some_and(|v| v == "mac"));
         theme::set_reduce_motion(get("reduce_motion").is_some_and(|v| v == "1"));
         theme::set_font_choice(
@@ -695,8 +710,9 @@ impl App {
             uploads: None,
             picked_uploads: Default::default(),
             liked,
-            local_only: get("local_only_mode").is_some_and(|v| v == "1"),
+            local_only: get("local_only_mode").is_none_or(|v| v == "1"),
             offline_only,
+            hide_ai_music,
             local_library,
             local_sync_inflight: None,
             playlist_sync_inflight: None,
@@ -1986,6 +2002,7 @@ impl eframe::App for App {
         storage.set_string("nightly_updates", b(self.nightly_updates));
         storage.set_string("local_only_mode", b(self.local_only));
         storage.set_string("offline_only_mode", b(self.offline_only));
+        storage.set_string("hide_ai_music", b(self.hide_ai_music));
         self.local_library.save(self.backend.data_dir());
         self.replay_stats.flush();
         storage.set_string("reactive_bg", b(self.reactive_bg));

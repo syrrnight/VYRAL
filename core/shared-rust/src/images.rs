@@ -70,7 +70,7 @@ impl BytesLoader for HttpImages {
     }
 
     fn load(&self, _ctx: &egui::Context, uri: &str) -> BytesLoadResult {
-        if !is_http(uri) {
+        if !is_http(uri) && !uri.starts_with("localfile:") {
             return Err(LoadError::NotSupported);
         }
         let mut cache = self.cache.lock().unwrap();
@@ -101,16 +101,23 @@ impl BytesLoader for HttpImages {
                 backend.wake();
                 return;
             }
-            let res = async {
-                let resp = http.get(&uri).send().await?.error_for_status()?;
-                let mime = resp
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_owned);
-                Ok::<_, reqwest::Error>((resp.bytes().await?, mime))
-            }
-            .await;
+            let res = if let Some(path) = uri.strip_prefix("localfile:") {
+                std::fs::read(path)
+                    .map(|bytes| (bytes, None))
+                    .map_err(|error| error.to_string())
+            } else {
+                async {
+                    let resp = http.get(&uri).send().await?.error_for_status()?;
+                    let mime = resp
+                        .headers()
+                        .get(reqwest::header::CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    Ok::<_, reqwest::Error>((resp.bytes().await?.to_vec(), mime))
+                }
+                .await
+                .map_err(|error| error.to_string())
+            };
             let entry = match res {
                 Ok((bytes, mime)) => {
                     if bytes.len() <= DISK_MAX_FILE {
@@ -118,7 +125,7 @@ impl BytesLoader for HttpImages {
                     }
                     Entry::Ready(Arc::from(&bytes[..]), mime)
                 }
-                Err(e) => Entry::Failed(e.to_string(), Instant::now()),
+                Err(e) => Entry::Failed(e, Instant::now()),
             };
             if let Some(slot) = cache.lock().unwrap().get_mut(&uri) {
                 *slot = entry;
@@ -181,7 +188,7 @@ impl TextureLoader for Textures {
     fn load(&self, ctx: &egui::Context, uri: &str, options: TextureOptions, size_hint: SizeHint) -> TextureLoadResult {
         let gray = uri.strip_prefix("gray:");
         let src = gray.unwrap_or(uri);
-        if !is_http(src) && !uri.starts_with("bytes://app-icon/") {
+        if !is_http(src) && !uri.starts_with("bytes://app-icon/") && !uri.starts_with("localfile:") {
             return Err(LoadError::NotSupported);
         }
         {
