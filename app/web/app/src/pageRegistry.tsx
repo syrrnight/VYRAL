@@ -20,7 +20,7 @@ interface PageRoute {
 }
 
 /**
- * Every page, lazy-loaded behind its own skeleton (prompt §3). `load` is kept
+ * Every page, lazy-loaded behind its own skeleton. `load` is kept
  * so links can warm a route's chunk on hover or focus, before the click.
  */
 export const pages: PageRoute[] = [

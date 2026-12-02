@@ -10,7 +10,7 @@ if (AMO_BUILD && (SITE_ORIGINS.length !== 1 || new URL(SITE_ORIGINS[0]!).origin 
 }
 
 /**
- * Discord presence is user-token automation (prompt §7.3), so it is a build
+ * Discord presence is user-token automation, so it is a build
  * flag: on for the site's own zips, off for a Web Store upload unless
  * DISCORD_PRESENCE=1 says otherwise.
  */

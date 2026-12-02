@@ -180,7 +180,7 @@ const STATUSES: { value: DiscordPresenceOptions['status']; label: string }[] = [
   { value: 'invisible', label: 'Invisible' },
 ];
 
-/** Discord presence (prompt §7.3): opt-in, with the one-line warning, then how the card reads. */
+/** Discord presence: opt-in, with the one-line warning, then how the card reads. */
 export function DiscordSettings() {
   const status = useDiscord();
   const setEnabled = useDiscordEnabled();

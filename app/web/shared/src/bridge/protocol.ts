@@ -1,5 +1,5 @@
 /**
- * The page ↔ extension contract (build prompt §4.2).
+ * The page ↔ extension contract.
  *
  * Every call is a typed request/response pair inside a versioned envelope.
  * Credentials never cross this boundary: the extension sends results only,
@@ -79,7 +79,7 @@ export interface YtAuthState {
   problem: string | null;
 }
 
-/** The browser's open.spotify.com session, as aveu may use it (prompt §7.1). Names only, never tokens. */
+/** The browser's open.spotify.com session, as aveu may use it. Names only, never tokens. */
 export interface SpotifyAuthState {
   /** The browser holds a Spotify session (an `sp_dc` cookie). */
   browserSignedIn: boolean;
@@ -118,7 +118,7 @@ export interface SpotifyPage<T> {
   raw: number;
 }
 
-/** Discord rich presence (prompt §7.2), when the build includes it. */
+/** Discord rich presence, when the build includes it. */
 export interface DiscordState {
   /** This build can publish a presence at all (the DISCORD_PRESENCE flag). */
   available: boolean;

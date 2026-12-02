@@ -2,7 +2,7 @@ import type { YtAccount, YtAuthState, YtChannel } from '@aveu/shared/bridge';
 import { installExtensionFetchRule } from './rules';
 
 /**
- * YouTube Music sign-in (prompt §5.3): the user's own browser session, used
+ * YouTube Music sign-in: the user's own browser session, used
  * from here and nowhere else. The cookies stay in the browser's jar (requests
  * go out with `credentials: 'include'`), the SAPISIDHASH is computed here, and
  * the page only ever learns names and pictures.

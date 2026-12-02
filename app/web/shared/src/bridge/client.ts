@@ -14,7 +14,7 @@ import {
 } from './protocol';
 
 /**
- * Page-side bridge. Two transports behind one call (prompt §4.2):
+ * Page-side bridge. Two transports behind one call:
  *
  * - **Chromium**: `externally_connectable` lets the page message the extension
  *   directly with `chrome.runtime.sendMessage(extensionId, …)`. Chrome only

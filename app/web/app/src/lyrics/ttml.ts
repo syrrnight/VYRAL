@@ -1,7 +1,7 @@
 import { isGap, type LyricLine, type LyricWord } from './model';
 
 /**
- * Writes lyric lines as the TTML am-lyrics reads (prompt §10.2: every result
+ * Writes lyric lines as the TTML am-lyrics reads (every result
  * reaches it through its `ttml` property, so it makes no requests of its own).
  * Apple-sourced documents are passed through untouched instead; this is for
  * everything else: LRC, karaoke, JSON and plain text.

@@ -152,7 +152,7 @@ async function sha256(value: string): Promise<string> {
 
 /**
  * Who this device jams as: the YouTube Music account it's signed in with
- * (prompt §8; the phone requires a signed-in account too). The id is a hash of
+ * (the phone requires a signed-in account too). The id is a hash of
  * the login and channel, never either of them.
  */
 async function identity(): Promise<Omit<JoinRequest, 'maxMembers' | 'autoplayEnabled'>> {

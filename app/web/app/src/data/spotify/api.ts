@@ -5,7 +5,7 @@ import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
 
 /**
- * Spotify through the extension (prompt §7.1): the library, a playlist's
+ * Spotify through the extension: the library, a playlist's
  * tracks, and matching each one to its YouTube Music song. Ports
  * SpotifyLibrary.kt's paging and SpotifyImporter.matchTrack.
  */

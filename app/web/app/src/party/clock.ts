@@ -5,8 +5,8 @@
  * sample with the *smallest* round trip wins (its error is at most half that
  * trip), out of the last [WINDOW] taken within [SAMPLE_TTL_MS].
  *
- * The local reading is `performance.timeOrigin + performance.now()`
- * (prompt §8.2): monotonic like `elapsedRealtime`, so a stepped wall clock
+ * The local reading is `performance.timeOrigin + performance.now()`,
+ * a monotonic clock like `elapsedRealtime`, so a stepped wall clock
  * never lands in the offset.
  */
 

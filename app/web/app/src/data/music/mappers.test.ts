@@ -5,8 +5,8 @@ import { YTMusic } from 'youtubei.js';
 import { firstBrowseArtwork, mapAlbum, mapArtist, mapCategories, mapHome, mapPlaylist, mapSearch, mapShelves, mapSuggestions } from './mappers';
 import type { BrowsePage } from './types';
 
-// Real responses captured by web/scripts/capture-fixtures.mjs (prompt §0:
-// parsers are tested against what YouTube actually sends). YouTube.js parses
+// Real responses captured by web/scripts/capture-fixtures.mjs.
+// Parsers are tested against what YouTube actually sends. YouTube.js parses
 // them exactly as it would a live response.
 
 const fixture = (name: string) =>

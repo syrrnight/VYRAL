@@ -3,7 +3,7 @@ import { sizedArtwork } from '@/lib/artwork';
 
 interface ArtworkProps {
   src: string | null;
-  /** The CSS pixel width it renders at, so the CDN is asked for that size (prompt §3). */
+  /** The CSS pixel width it renders at, so the CDN is asked for that size. */
   displayWidth: number;
   /** width / height. */
   aspect?: number;
@@ -17,7 +17,7 @@ const frame = 'relative isolate w-full overflow-hidden bg-joe artwork-stroke';
 
 /**
  * Fixed-aspect artwork: a neutral placeholder until the image decodes, then a
- * short fade (prompt §3). The 0.5px inner stroke is Apple's "has-borders"
+ * short fade. The 0.5px inner stroke is Apple's "has-borders"
  * treatment (report §1).
  */
 export function Artwork({ src, displayWidth, aspect = 1, radius, className, eager }: ArtworkProps) {

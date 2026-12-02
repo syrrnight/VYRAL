@@ -73,7 +73,7 @@ const RETRY_STREAMING_SECONDS = 2;
 const FIRST_AUDIO_TIMEOUT_MS = 15_000;
 
 /**
- * YouTube playback in the browser (prompt §5.2): a player request through
+ * YouTube playback in the browser: a player request through
  * YouTube.js, then audio only through Shaka, from the response's direct URLs
  * when it has them (VISIONOS does, and that's what plays; see
  * web/docs/youtube-playback.md) and over SABR through googlevideo otherwise.
@@ -176,7 +176,7 @@ export class YouTubeEngine {
           resolved = await timed('player request', videoId, () => resolvePlayer(yt, videoId, skip, signed));
         } catch (error) {
           // An age gate is a verdict on the visitor, not the track: ask again
-          // as the signed-in user, through the extension (prompt §5.3).
+          // as the signed-in user, through the extension.
           if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) throw error;
           trackLog.i('age-restricted; asking again signed in', videoId);
           yt = await timed('signed-in InnerTube session', videoId, getSignedInnertube);

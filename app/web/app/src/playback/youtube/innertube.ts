@@ -4,8 +4,8 @@ import { ensureYtAuth, identityOf, noteMusicIdentity } from '@/extension/useYtAu
 import { trackLog } from '../trackLog';
 
 /**
- * The page's YouTube.js instance, created on first use (YouTube.js is large,
- * prompt §3). All of its requests leave from the browser itself; the
+ * The page's YouTube.js instance is created on first use because the library
+ * is large. All of its requests leave from the browser itself; the
  * extension's declarativeNetRequest rules supply the YouTube headers
  * (web/extension/lib/rules.ts).
  */
@@ -20,7 +20,7 @@ export function getInnertube(): Promise<Innertube> {
 }
 
 /**
- * A second instance for signed-in requests (prompt §5.3). Its InnerTube calls
+ * A second instance for signed-in requests. Its InnerTube calls
  * go through the extension (`yt.fetch` with `auth`), which adds the user's
  * session; everything else (the session bootstrap, the player script) loads
  * like the anonymous instance's. The page never holds a cookie, so YouTube.js

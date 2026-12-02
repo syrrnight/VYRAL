@@ -25,8 +25,8 @@ type AmLyricsElement = HTMLElement & {
 };
 
 /**
- * am-lyrics' own footer offers to fetch from its own providers; ours decide
- * (prompt §10.2). It stays in the layout, only unseen: am-lyrics measures its
+ * am-lyrics' own footer offers to fetch from its own providers; ours decide.
+ * It stays in the layout, only unseen: am-lyrics measures its
  * scroll range to the footer, and `display: none` collapsed that range to zero,
  * so the lyrics never scrolled.
  */
@@ -87,7 +87,7 @@ const FULL_SIZE =
   ' --lyrics-scroll-padding-top: 30%; --am-lyrics-inline-padding: 0px; }';
 
 /**
- * am-lyrics, exactly as it is, fed our TTML and a steered clock (prompt §10.2).
+ * am-lyrics, exactly as it is, fed our TTML and a steered clock.
  * The clock reads the media time each frame, stamps the reading with when it
  * was taken, and is told about every seek and track change: the "lyric clock
  * dates readings by sample time" lesson. No React state per frame: the time is

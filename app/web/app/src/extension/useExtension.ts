@@ -32,7 +32,7 @@ async function detect(): Promise<DetectedExtension | null> {
 }
 
 /**
- * Whether the companion extension is installed (prompt §4.2: a `ping` on
+ * Whether the companion extension is installed (a `ping` on
  * startup). A miss is reported at once, so a visitor without the extension
  * sees the install prompt straight away, but re-checked a few times: a
  * sleeping worker answering late flips the page to its content on its own.

@@ -5,7 +5,7 @@ import { queryClient } from '@/lib/queryClient';
 import { extensionQueryKey, useExtension } from './useExtension';
 
 /**
- * Who YouTube requests act as (prompt §5.3). The extension owns the session;
+ * Who YouTube requests act as. The extension owns the session;
  * this is the page's copy of the names and pictures it reports, kept current
  * three ways: a read on start, the extension's pushes (Bridge.subscribe), and
  * a re-read when the tab regains focus, for the pushes a sleeping worker

@@ -3,8 +3,8 @@ import { trackLog } from '../trackLog';
 import { botguard } from './botguard';
 
 /**
- * Which identity asks YouTube for a track, in order (prompt §5.2 step 5,
- * following StreamResolver.kt / InnerTubeXResolver.kt).
+ * Which identity asks YouTube for a track, in order, following
+ * StreamResolver.kt / InnerTubeXResolver.kt.
  *
  * InnerTubeX's automatic catalog leads with VISIONOS, then the TV clients,
  * then WEB_REMIX and the other web clients. Measured from a browser-shaped
@@ -53,7 +53,7 @@ const MAX_REMEMBERED = 64;
 export class UnplayableError extends Error {
   override readonly name = 'UnplayableError';
 
-  /** An age gate, which a signed-in request may get past (prompt §5.3). */
+  /** An age gate, which a signed-in request may get past. */
   readonly ageGated: boolean;
 
   constructor(message: string, ageGated = false) {

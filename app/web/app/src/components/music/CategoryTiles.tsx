@@ -50,7 +50,7 @@ function CategoryTile({ category }: { category: Category }) {
   const borrowed = browse.data ? firstBrowseArtwork(browse.data) : null;
   // The URL as served is a small shelf thumbnail; stretched over a tile it
   // pixelates. Ask the CDN for the rendered size, as Artwork does
-  // everywhere else (prompt §3). Wide stills keep their fixed size.
+  // everywhere else. Wide stills keep their fixed size.
   const artwork = borrowed ? (borrowed.wide ? borrowed.thumbnail : sizedArtwork(borrowed.thumbnail, 480)) : null;
   const fade = {
     opacity: loaded ? 1 : 0,

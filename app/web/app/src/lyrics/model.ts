@@ -1,6 +1,6 @@
 /**
  * The lyric model, as shared/…/data/lyrics/LyricLine.kt has it: the data
- * only. Drawing is am-lyrics' job (prompt §10.2); these types exist so every
+ * only. Drawing is am-lyrics' job; these types exist so every
  * provider's answer can be compared, cleaned up and written out as TTML.
  */
 

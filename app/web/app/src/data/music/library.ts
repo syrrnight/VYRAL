@@ -1,5 +1,5 @@
 /**
- * The library sections, signed in (prompt §5.3), in Apple's sidebar order
+ * The library sections, signed in, in Apple's sidebar order
  * (report §1: Recently Added · Artists · Albums · Songs · Made for You). Each
  * is a YouTube Music library page; YouTube has no "recently added" view of its
  * own, so that slot is the listening history, which is what the clock means

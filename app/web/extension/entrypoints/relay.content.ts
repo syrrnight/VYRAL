@@ -14,8 +14,8 @@ declare const __AMO_BUILD__: boolean;
 
 /**
  * Firefox has no externally_connectable for web pages, so this relays the
- * page's window messages to the background and posts the answers back
- * (prompt §4.2). Chromium builds leave it out. `matches` is replaced with the
+ * page's window messages to the background and posts the answers back.
+ * Chromium builds leave it out. `matches` is replaced with the
  * site origins by the manifest hook in wxt.config.ts.
  *
  * It also holds the event port and forwards each push to the page, which is

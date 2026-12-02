@@ -3,7 +3,7 @@
 // Kira targets the published googlevideo 4.x API, which is what aveu
 // installs; googlevideo's own example already follows its unreleased head.
 //
-// Kept as close to the original as possible (build prompt §0: port first,
+// Kept as close to the original as possible (port first,
 // simplify on evidence). Changes: Shaka's compiled build, aveu's
 // helpers, no ytc-bridge proxy for DRM license requests (aveu never plays
 // DRM content), and the non-null assertions strict TypeScript needs.

@@ -40,4 +40,4 @@ Android and desktop use published stable releases by default. The web player is 
 
 Every pull request merged into main starts **Nightly aveu** for that exact commit. It publishes a GitHub prerelease with signed Android and TV APKs, portable desktop builds, and the web player. Browser extension downloads stay pinned to 1.0.0.
 
-Android users can opt in through **Nightly updates** in Settings. Desktop nightlies are manual downloads. For the next stable release, use a build code greater than the latest nightly. Use the workflow's publish option when nightlies are active so the version check and stable publication happen in the same queue slot.
+Android and desktop users can opt in through **Nightly updates** in Settings to receive published nightlies; with the setting off, the app accepts stable updates only. For the next stable release, use a build code greater than the latest nightly. Use the workflow's publish option when nightlies are active so the version check and stable publication happen in the same queue slot.

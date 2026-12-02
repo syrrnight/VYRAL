@@ -34,7 +34,7 @@ import {
 import { isLibrarySection, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
 import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, PlaylistPage, Shelf, Track } from './types';
 
-// TanStack Query for every browse request (prompt §1: caching, dedupe,
+// TanStack Query for every browse request (caching, dedupe,
 // retries). YouTube requests need the extension, so every query waits for it;
 // pages render their install prompt instead when it's missing.
 
@@ -144,7 +144,7 @@ export function useSuggestions(input: string) {
   });
 }
 
-/** Warms the first query of a page, for links' hover/focus prefetch (prompt §3). */
+/** Warms the first query of a page, for links' hover/focus prefetch. */
 export function prefetchPageData(pathname: string): void {
   const detected = queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey);
   if (!detected?.info.capabilities.includes('yt')) return;
@@ -163,7 +163,7 @@ export function prefetchPageData(pathname: string): void {
   }
 }
 
-// ---- Signed in (prompt §5.3) ------------------------------------------------------
+// ---- Signed in ------------------------------------------------------
 
 /** True when YouTube requests are made as the user (the extension reports a chosen channel). */
 export function useSignedIn(): boolean {

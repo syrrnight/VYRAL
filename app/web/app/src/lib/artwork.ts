@@ -9,7 +9,7 @@ const SQUARE_SIZES = [60, 120, 226, 544, 1200];
 const RESIZABLE = /googleusercontent\.com|ggpht\.com/;
 
 /**
- * Asks YouTube's image CDN for a size close to what's displayed (prompt §3):
+ * Asks YouTube's image CDN for a size close to what's displayed:
  * the smallest standard size at least as large as the rendered pixels.
  * Non-square artwork (artist heroes) and i.ytimg.com thumbnails are fixed
  * sizes and pass through unchanged.

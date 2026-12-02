@@ -2,7 +2,7 @@ import type { SpotifyAuthState, SpotifyPage, SpotifyPlaylist, SpotifyTrack } fro
 import { installSpotifyFetchRule } from './rules';
 
 /**
- * Spotify (prompt §7.1), with the user's own open.spotify.com session: the
+ * Spotify, with the user's own open.spotify.com session: the
  * `sp_dc` cookie stays in the browser's jar and the tokens minted from it stay
  * here. The page only gets playlists, tracks and canvas URLs.
  *

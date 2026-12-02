@@ -4,7 +4,7 @@ import { useTrackLog } from '@/playback/trackLog';
 import { usePlayer } from '@/state/player';
 
 /**
- * The phase 3 acceptance set (build prompt §11: old, new, regional, explicit
+ * The phase 3 acceptance set (old, new, regional, explicit
  * and age-restricted tracks). Ids are YouTube Music's first song result for
  * each query, taken 2026-10-15; the last two are the age-gated videos
  * yt-dlp's own tests use.

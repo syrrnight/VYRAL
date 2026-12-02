@@ -159,7 +159,7 @@ export async function fetchBrowse({ browseId, params }: BrowseLink): Promise<Bro
   return mapBrowse({ header, sections }, '');
 }
 
-// ---- Signed in (prompt §5.3) ------------------------------------------------------
+// ---- Signed in ------------------------------------------------------
 
 type Raw = Record<string, unknown>;
 

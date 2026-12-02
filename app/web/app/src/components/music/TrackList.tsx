@@ -210,7 +210,7 @@ function Header() {
 /**
  * Album and playlist track lists (report §3, §14): hairline-divided rows,
  * hover fill, the number (or artwork) turning into a play button. Long lists
- * are virtualized against the page's scroll container (prompt §3).
+ * are virtualized against the page's scroll container.
  */
 export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source }: TrackListProps) {
   const playRow = (i: number) => {

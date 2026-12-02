@@ -5,7 +5,7 @@ import { queryClient } from '@/lib/queryClient';
 import { extensionQueryKey, useExtension } from './useExtension';
 
 /**
- * The browser's Spotify session as the extension reports it (prompt §7.1):
+ * The browser's Spotify session as the extension reports it:
  * a name and a picture, never the cookie or a token. Kept current like the
  * YouTube one: a read on start, the extension's pushes, a re-read on focus.
  */

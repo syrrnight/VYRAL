@@ -29,7 +29,7 @@ export function metered(): boolean {
 }
 
 /**
- * The playing track's Canvas (prompt §7.1): looked up only when it can be
+ * The playing track's Canvas: looked up only when it can be
  * shown — signed in to Spotify, the setting on, no reduced motion, and not on
  * a metered connection — and only once per track.
  */

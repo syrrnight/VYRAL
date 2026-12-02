@@ -177,13 +177,13 @@ export function getMixBeat(): { phase: number | null } | null {
 function getDecks(): Promise<Deck[]> {
   decksPromise ??= (async () => {
     // Shaka, YouTube.js and googlevideo are the heavy part of the app; they
-    // load on the first play, not with the page (prompt §3).
+    // load on the first play, not with the page.
     const { YouTubeEngine } = await import('@/playback/youtube/engine');
     decks = [0, 1].map((n) => {
       const audio = new Audio();
       audio.preload = 'auto';
       // Media from another origin is silent inside an AudioContext unless it
-      // is fetched with CORS (prompt §6, the Web Audio caveat).
+      // is fetched with CORS (the Web Audio caveat).
       audio.crossOrigin = 'anonymous';
       const engine = new YouTubeEngine(audio);
       const deck: Deck = { engine, audio, gain: 1 };
@@ -1034,7 +1034,7 @@ function bindElement(deck: Deck, n: number) {
   });
 }
 
-// ---- Media Session (prompt §5.2 step 6) ---------------------------------------------
+// ---- Media Session ---------------------------------------------
 
 let handlersBound = false;
 
