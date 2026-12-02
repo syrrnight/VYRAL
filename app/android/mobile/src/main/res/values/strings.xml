@@ -167,6 +167,7 @@
     <string name="software_update">Software Update</string>
     <string name="update_available_body">aveu %1$s is available to download.</string>
     <string name="update_signing_key_mismatch">This update is signed with a different publisher key and cannot replace this installation.</string>
+    <string name="update_build_not_newer" translatable="false">This download has an older or equal build number.</string>
     <string name="update_downloading_body">Downloading aveu %1$s…</string>
     <string name="update_ready_body">aveu %1$s is ready to install.</string>
     <string name="update_failed_body">Couldn’t download aveu %1$s.</string>
@@ -278,7 +279,7 @@
     <string name="theme_light" translatable="false">Light</string>
     <string name="theme_dark" translatable="false">Dark</string>
     <string name="nightly_updates" translatable="false">Nightly updates</string>
-    <string name="nightly_updates_subtitle" translatable="false">Receive preview builds before stable releases. Restart aveu to check the selected channel.</string>
+    <string name="nightly_updates_subtitle" translatable="false">Receive nightly builds as well as stable releases. Restart aveu to check the selected channel.</string>
     <string name="hide_ai_music" translatable="false">Hide AI-generated music</string>
     <string name="hide_ai_music_subtitle" translatable="false">Hide tracks and recommendations identified as AI-generated.</string>
     <string name="wifi_only_downloads" translatable="false">Download only over Wi-Fi</string>

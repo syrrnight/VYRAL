@@ -45,20 +45,19 @@ jobs:
             echo "::error::Expected a stable app tag such as v1.0.1."
             exit 1
           fi
-          next_patch="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
           if ! git merge-base --is-ancestor "refs/tags/$stable" "$MERGE_COMMIT"; then
             echo "This merge predates the current stable build $stable."
             exit 0
           fi
 
-          version="$next_patch-nightly.$GITHUB_RUN_NUMBER"
-          gh release download "$stable" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$RUNNER_TEMP"
-          stable_code="$(jq -er '.buildCode | select(type == "number" and floor == . and . >= 1 and . <= 65535)' "$RUNNER_TEMP/release-info.json")"
-          build_code=$((stable_code + GITHUB_RUN_NUMBER))
-          if (( build_code > 65535 )); then
-            echo "::error::The nightly build code exceeds the desktop release limit."
-            exit 1
+          version="${stable#v}-nightly.$GITHUB_RUN_NUMBER"
+          source .github/scripts/release-build-code.sh
+          nightly="$(latest_nightly_tag)"
+          if [[ -n "$nightly" && "$(printf '%s\n' "$nightly" "v$version" | sort -V | tail -1)" == "$nightly" ]]; then
+            echo "A nightly at least as new as v$version is already published."
+            exit 0
           fi
+          build_code="$(next_build_code "$stable" "$nightly")"
 
           printf 'commit=%s\nversion=%s\nbuild_code=%s\n' "$MERGE_COMMIT" "$version" "$build_code" >> "$GITHUB_OUTPUT"
 

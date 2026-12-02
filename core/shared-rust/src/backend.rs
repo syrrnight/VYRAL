@@ -1203,12 +1203,14 @@ impl Backend {
         let seek = !at.is_zero();
         let shared2 = shared.clone();
         let eligible = |track: &Track| track.id == video_id && !track.music_video && !track.youtube_video;
-        let upgrade = meta.as_ref().filter(|track| eligible(track) && shared.info.is_none() && crate::downloads::path(video_id).is_none()).cloned();
+        let upgrade = meta.as_ref().filter(|track| track.id == video_id && shared.info.is_none() && crate::downloads::path(video_id).is_none()).cloned();
         let automix_track = meta.filter(eligible);
         let this = self.clone();
         let report = (report && self.is_logged_in() && reports_plays() && !self.is_offline_only()).then(|| (self.clone(), video_id.to_owned()));
         let open = move || -> anyhow::Result<crate::audio::TrackDecoder> {
-            let mut d = stream::decoder(shared.clone(), seek)?;
+            let mut d = stream::decoder(shared.clone(), seek).map_err(|error|
+                shared.error().map_or(error, |cause| anyhow::anyhow!("Unable to load audio: {cause}"))
+            )?;
             if seek {
                 rodio::Source::try_seek(&mut d, at).map_err(|e| anyhow::anyhow!("seek: {e}"))?;
             }
@@ -1396,20 +1398,20 @@ impl Backend {
             s.url,
             s.user_agent,
             shared.clone(),
-            Some(self.refresher(source, video_id, s.format, track.cloned())),
+            Some(self.refresher(source, video_id, s.format, s.size, track.cloned())),
             s.ranging,
         ));
         Ok(shared)
     }
 
-    fn refresher(&self, source: Source, video_id: &str, format: stream::Format, track: Option<Track>) -> stream::Refresh {
+    fn refresher(&self, source: Source, video_id: &str, format: stream::Format, size: u64, track: Option<Track>) -> stream::Refresh {
         let (this, id) = (self.clone(), video_id.to_owned());
         Arc::new(move || {
             let (this, id, track) = (this.clone(), id.clone(), track.clone());
             let format = format.clone();
             Box::pin(async move {
-                let s = this.resolve_from(source, &id, format.clone(), track.as_ref()).await?;
-                anyhow::ensure!(s.format == format, "the stream changed format");
+                let s = this.resolve_from(source, &id, track.as_ref()).await?;
+                anyhow::ensure!(s.format == format && s.size == size, "the stream changed format or size");
                 Ok(s.url)
             })
         })
@@ -1421,7 +1423,7 @@ impl Backend {
         let (source, s) = self.resolve_youtube(&t.id, true).await?;
         log::info!("download {}: {} bytes from {source:?}", t.id, s.size);
         let shared = Shared::new(s.size, s.duration_ms, s.loudness_db, s.format.clone(), s.info, false);
-        stream::download(self.http(), s.url, s.user_agent, shared.clone(), Some(self.refresher(source, &t.id, s.format, None)), s.ranging).await;
+        stream::download(self.http(), s.url, s.user_agent, shared.clone(), Some(self.refresher(source, &t.id, s.format, s.size, None)), s.ranging).await;
         if let Some(e) = shared.error() {
             anyhow::bail!("{e}");
         }
@@ -1435,7 +1437,6 @@ impl Backend {
     }
 
     async fn resolve_youtube(&self, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
-        let hq = best || self.hq.load(Ordering::Relaxed);
         if best
             && !self.jsc.ready()
             && let Some(session) = self.api.account()
@@ -1445,39 +1446,40 @@ impl Backend {
             log::warn!("solver warm-up failed: {e:#}");
         }
         let solver_ready = self.jsc.ready();
-        if hq && !solver_ready && self.api.account().is_some() && !self.known_not_premium() {
+        if best && !solver_ready && self.api.account().is_some() && !self.known_not_premium() {
             log::info!("{video_id}: solver not ready yet, standard quality for now");
             self.warm_signed_in();
         }
-        if hq
+        if best
             && solver_ready
             && let Some(session) = self.api.account()
             && self.is_premium(&session).await
         {
-            match self.resolve_from(Source::WebMusic, video_id, stream::Format::Aac, None).await {
+            match self.resolve_from(Source::WebMusic, video_id, None).await {
                 Ok(s) => return Ok((Source::WebMusic, s)),
                 Err(e) => log::warn!("high quality stream failed for {video_id} ({e:#}); using standard quality"),
             }
         }
-        let opus = if best { stream::Format::Aac } else { stream::Format::Opus };
-        match self.resolve_from(Source::VisionOs, video_id, opus, None).await {
-            Ok(s) => Ok((Source::VisionOs, s)),
+        let tier = if best { innertube::AudioTier::Aac } else { innertube::AudioTier::Startup };
+        let source = Source::VisionOs(tier);
+        match self.resolve_from(source, video_id, None).await {
+            Ok(s) => Ok((source, s)),
             Err(e) if needs_account(&e) => {
                 log::info!("{video_id} needs a signed-in player ({e:#})");
                 let session = self.api.account().ok_or_else(|| anyhow::anyhow!("sign in to play this song"))?;
                 if self.is_premium(&session).await {
-                    match self.resolve_from(Source::WebMusic, video_id, stream::Format::Aac, None).await {
+                    match self.resolve_from(Source::WebMusic, video_id, None).await {
                         Ok(s) => return Ok((Source::WebMusic, s)),
                         Err(e) => log::warn!("web music player failed ({e:#}); using yt-dlp"),
                     }
                 }
-                Ok((Source::YtDlp, self.resolve_from(Source::YtDlp, video_id, stream::Format::Aac, None).await?))
+                Ok((Source::YtDlp, self.resolve_from(Source::YtDlp, video_id, None).await?))
             }
             Err(e) => Err(e),
         }
     }
 
-    async fn resolve_from(&self, source: Source, video_id: &str, format: stream::Format, track: Option<&Track>) -> anyhow::Result<ResolvedStream> {
+    async fn resolve_from(&self, source: Source, video_id: &str, track: Option<&Track>) -> anyhow::Result<ResolvedStream> {
         let plain = |s: innertube::Stream, ua: &str| ResolvedStream {
             url: s.url,
             size: s.size,
@@ -1490,7 +1492,7 @@ impl Backend {
             data: None,
         };
         Ok(match source {
-            Source::VisionOs => plain(self.visionos_stream(video_id, format == stream::Format::Opus).await?, innertube::UA),
+            Source::VisionOs(tier) => plain(self.visionos_stream(video_id, tier).await?, innertube::UA),
             Source::WebMusic => {
                 let session = self.api.account().ok_or_else(|| anyhow::anyhow!("signed out"))?;
                 plain(session.audio_stream(&self.http(), &self.jsc, video_id).await?, webmusic::UA)
@@ -1499,7 +1501,7 @@ impl Backend {
                 let session = self.api.account().ok_or_else(|| anyhow::anyhow!("sign in to play this song"))?;
                 let s = ytdlp::resolve(&self.http(), &self.data_dir, &session.cookie, video_id).await?;
                 self.api.keep(&session, s.replaced.iter().map(String::as_str));
-                ResolvedStream { url: s.url, size: s.size, duration_ms: s.duration_ms, user_agent: s.user_agent, loudness_db: None, format: stream::Format::Aac, info: None, ranging: stream::Ranging::Query, data: None }
+                ResolvedStream { url: s.url, size: s.size, duration_ms: s.duration_ms, user_agent: s.user_agent, loudness_db: None, format: stream::Format::Aac, info: None, ranging: stream::Ranging::Header, data: None }
             }
             Source::HiRes => {
                 let track = track.ok_or_else(|| anyhow::anyhow!("no song to look up"))?;
@@ -1604,15 +1606,15 @@ impl Backend {
         Ok(crate::motion::Clip::read(path))
     }
 
-    async fn visionos_stream(&self, video_id: &str, opus: bool) -> anyhow::Result<innertube::Stream> {
+    async fn visionos_stream(&self, video_id: &str, tier: innertube::AudioTier) -> anyhow::Result<innertube::Stream> {
         let vd = self.api.visitor_data(false).await?;
-        match innertube::audio_stream(&self.http(), video_id, &vd, opus).await {
+        match innertube::audio_stream(&self.http(), video_id, &vd, tier).await {
             Ok(s) => Ok(s),
             Err(e) if needs_account(&e) => Err(e),
             Err(e) => {
                 log::info!("visionOS player: {e:#}; retrying with new visitor data");
                 let vd = self.api.visitor_data(true).await?;
-                innertube::audio_stream(&self.http(), video_id, &vd, opus).await
+                innertube::audio_stream(&self.http(), video_id, &vd, tier).await
             }
         }
     }
@@ -1679,7 +1681,7 @@ impl Backend {
     }
 
     async fn find_hires(&self, track: &Track) -> Option<ResolvedStream> {
-        if track.music_video || track.youtube_video || self.reverted.lock().unwrap().contains(&track.id) {
+        if self.reverted.lock().unwrap().contains(&track.id) {
             return None;
         }
         let sources = self.hires.read().unwrap().clone();
@@ -1713,34 +1715,79 @@ impl Backend {
     async fn prepare_upgrade(&self, generation: u64, track: &Track) -> anyhow::Result<()> {
         const MAX_BUFFER: usize = 128 * 1024 * 1024;
         let current = || self.audio.status.wanted_gen.load(Ordering::Relaxed) == generation;
-        let expected = self.current.lock().unwrap().as_ref().filter(|(id, _)| *id == track.id).map(|(_, stream)| stream.duration_ms);
-        let Some(expected) = expected.filter(|length| *length > 0).or_else(|| track.duration.map(|seconds| u64::from(seconds) * 1000)) else { return Ok(()) };
-        let Some(candidate) = self.find_hires(track).await.filter(|stream| stream.info.as_ref().is_some_and(|info| info.lossless() || info.atmos)) else {
-            return Ok(());
-        };
-        if !current() || candidate.duration_ms == 0 || expected.abs_diff(candidate.duration_ms) > 2_000 {
+        let active = self.current.lock().unwrap().as_ref().filter(|(id, _)| *id == track.id).map(|(_, stream)| stream.clone());
+        let Some(active) = active else { return Ok(()) };
+        let expected = if active.duration_ms > 0 { active.duration_ms } else { track.duration.map_or(0, |seconds| u64::from(seconds) * 1000) };
+        if expected == 0 || !current() {
             return Ok(());
         }
-        let mut data = match candidate.data {
-            Some(bytes) => bytes,
-            None => {
-                let http = self.http();
-                let mut response = http.get(candidate.url).header(reqwest::header::USER_AGENT, candidate.user_agent)
-                    .timeout(std::time::Duration::from_secs(45)).send().await?.error_for_status()?;
-                let mut buffer = Vec::new();
-                while let Some(chunk) = response.chunk().await? {
-                    if !current() || buffer.len() + chunk.len() > MAX_BUFFER {
-                        return Ok(());
-                    }
-                    buffer.extend_from_slice(&chunk);
-                }
-                buffer
+        let matches_track = |stream: &ResolvedStream| stream.duration_ms > 0 && expected.abs_diff(stream.duration_ms) <= 2_000;
+        let hires = if track.music_video || track.youtube_video {
+            None
+        } else {
+            self.find_hires(track).await.filter(|stream|
+                matches_track(stream) && stream.info.as_ref().is_some_and(|info| info.lossless() || info.atmos)
+            )
+        };
+        if !current() { return Ok(()) }
+        let (source, candidate) = if let Some(hires) = hires {
+            (Source::HiRes, hires)
+        } else {
+            let (source, mut stream) = if self.hq.load(Ordering::Relaxed) && self.api.account().is_some() {
+                self.resolve_youtube(&track.id, true).await?
+            } else {
+                let source = Source::VisionOs(innertube::AudioTier::Preferred);
+                (source, self.resolve_from(source, &track.id, None).await?)
+            };
+            if !matches_track(&stream) || stream.size <= active.total || stream.size > MAX_BUFFER as u64 || !current() {
+                return Ok(());
             }
+            stream.info = Some(hires::Info {
+                source: "YouTube Music".into(),
+                host: "music.youtube.com".into(),
+                codec: if stream.format == stream::Format::Opus { "Opus".into() } else { "AAC".into() },
+                quality: "High".into(),
+                bitrate_kbps: u32::try_from(stream.size * 8 / stream.duration_ms).ok(),
+                sample_rate: None,
+                bit_depth: None,
+                channels: None,
+                atmos: false,
+                size: stream.size,
+                duration_ms: stream.duration_ms,
+            });
+            (source, stream)
         };
-        if data.is_empty() || data.len() > MAX_BUFFER || !current() {
+        let next = if let Some(bytes) = candidate.data {
+            if bytes.is_empty() || bytes.len() > MAX_BUFFER {
+                return Ok(());
+            }
+            Shared::from_bytes_with_format(bytes, candidate.duration_ms, candidate.loudness_db, candidate.format, candidate.info)
+        } else if matches!(source, Source::HiRes) {
+            let mut response = self.http().get(candidate.url).header(reqwest::header::USER_AGENT, candidate.user_agent)
+                .timeout(std::time::Duration::from_secs(45)).send().await?.error_for_status()?;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await? {
+                if !current() || bytes.len() + chunk.len() > MAX_BUFFER {
+                    return Ok(());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            Shared::from_bytes_with_format(bytes, candidate.duration_ms, candidate.loudness_db, candidate.format, candidate.info)
+        } else {
+            let ready = Shared::new(candidate.size, candidate.duration_ms, candidate.loudness_db, candidate.format.clone(), candidate.info, false);
+            stream::download(self.http(), candidate.url, candidate.user_agent, ready.clone(),
+                Some(self.refresher(source, &track.id, candidate.format, candidate.size, None)), candidate.ranging).await;
+            if let Some(error) = ready.error() {
+                anyhow::bail!("{error}");
+            }
+            ready
+        };
+        if !current() {
             return Ok(());
         }
-        let next = Shared::from_bytes_with_format(std::mem::take(&mut data), candidate.duration_ms, candidate.loudness_db, candidate.format, candidate.info);
         let incoming = next.clone();
         let decoder = tokio::task::spawn_blocking(move || stream::decoder(incoming, true)).await??;
         if current() && !self.reverted.lock().unwrap().contains(&track.id) {
@@ -1821,7 +1868,7 @@ fn reports_plays() -> bool {
 
 #[derive(Clone, Copy, Debug)]
 enum Source {
-    VisionOs,
+    VisionOs(innertube::AudioTier),
     WebMusic,
     YtDlp,
     HiRes,

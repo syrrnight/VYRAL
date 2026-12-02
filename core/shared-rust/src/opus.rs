@@ -188,7 +188,7 @@ mod tests {
         let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("aveu-opus-test"));
         let vd = api.visitor_data(false).await.unwrap();
         let http = reqwest::Client::new();
-        let s = crate::innertube::audio_stream(&http, "zuO2fClon98", &vd, true).await.unwrap();
+        let s = crate::innertube::audio_stream(&http, "zuO2fClon98", &vd, crate::innertube::AudioTier::Preferred).await.unwrap();
         let shared = crate::stream::Shared::new(s.size, s.duration_ms, s.loudness_db, crate::stream::Format::from_opus(s.opus), None, false);
         crate::stream::download(http.clone(), s.url, crate::innertube::UA.to_owned(), shared.clone(), None, crate::stream::Ranging::Query).await;
         let opus = crate::stream::decoder(shared, true).unwrap();
@@ -211,7 +211,8 @@ mod tests {
         let http = reqwest::Client::new();
         for id in ["zuO2fClon98", "N48TFWsBA-k"] {
             for opus in [true, false] {
-                let s = crate::innertube::audio_stream(&http, id, &vd, opus).await.unwrap();
+                let tier = if opus { crate::innertube::AudioTier::Preferred } else { crate::innertube::AudioTier::Aac };
+                let s = crate::innertube::audio_stream(&http, id, &vd, tier).await.unwrap();
                 assert_eq!(s.opus, opus);
                 let shared = crate::stream::Shared::new(s.size, s.duration_ms, s.loudness_db, crate::stream::Format::from_opus(s.opus), None, false);
                 crate::stream::download(http.clone(), s.url, crate::innertube::UA.to_owned(), shared.clone(), None, crate::stream::Ranging::Query).await;

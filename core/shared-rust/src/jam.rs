@@ -22,7 +22,8 @@ const MAX_HOST_DRIFT_MS: i64 = 1500;
 
 pub fn server_url(value: &str) -> String {
     let value = value.trim().trim_end_matches('/');
-    if value.is_empty() {
+    let host = value.trim_start_matches("https://").trim_start_matches("http://");
+    if value.is_empty() || host.eq_ignore_ascii_case("avoa.syrrnight.workers.dev") {
         return SERVER.to_owned();
     }
     if value.contains("://") {
@@ -666,6 +667,14 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_previous_default_moves_to_current_server() {
+        assert_eq!(server_url("avoa.syrrnight.workers.dev"), SERVER);
+        assert_eq!(server_url(" https://avoa.syrrnight.workers.dev/ "), SERVER);
+        assert_eq!(server_url("http://localhost:3000"), "http://localhost:3000");
+        assert_eq!(server_url("party.example.org"), "https://party.example.org");
+    }
 
     fn track(id: &str) -> Track {
         from_wire(&WireTrack { video_id: id.into(), title: id.into(), artist: "A".into(), ..Default::default() })

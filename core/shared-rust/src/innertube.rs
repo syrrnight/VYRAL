@@ -140,11 +140,27 @@ pub fn preferred_audio<'a>(formats: &'a [Value], itags: &[u64]) -> impl Iterator
     available.into_iter().map(|(_, _, format, itag)| (format, itag))
 }
 
-pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: &str, opus: bool) -> anyhow::Result<Stream> {
+#[derive(Clone, Copy, Debug)]
+pub enum AudioTier {
+    Startup,
+    Preferred,
+    Aac,
+}
+
+impl AudioTier {
+    fn itags(self) -> &'static [u64] {
+        match self {
+            Self::Startup => &[249, 139, 250, 140, 251],
+            Self::Preferred => &[251, 140, 250, 139, 249],
+            Self::Aac => &[140, 139],
+        }
+    }
+}
+
+pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: &str, tier: AudioTier) -> anyhow::Result<Stream> {
     let resp = vision_player(http, video_id, visitor_data).await?;
     let formats = resp["streamingData"]["adaptiveFormats"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let itags: &[u64] = if opus { &[251, 140, 139] } else { &[140, 139] };
-    preferred_audio(formats, itags)
+    preferred_audio(formats, tier.itags())
         .find_map(|(f, itag)| {
             log::info!("visionOS: {video_id} itag {itag} ({} kbps)", f["averageBitrate"].as_u64().or(f["bitrate"].as_u64()).unwrap_or(0) / 1000);
             Some(Stream {
@@ -152,7 +168,7 @@ pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: 
                 size: f["contentLength"].as_str()?.parse().ok()?,
                 duration_ms: f["approxDurationMs"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0),
                 loudness_db: loudness(&resp, f),
-                opus: itag == 251,
+                opus: matches!(itag, 249..=251),
             })
         })
         .ok_or_else(|| anyhow::anyhow!("no audio stream in visionOS player response"))

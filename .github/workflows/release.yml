@@ -7,12 +7,10 @@ on:
         description: Release version without the v prefix
         type: string
         required: true
-        default: '1.0.1'
       build_code:
-        description: Build code (increase for each release)
+        description: Build code (leave blank to use the next available code)
         type: string
-        required: true
-        default: '2'
+        required: false
       publish:
         description: Publish after all packages pass verification
         type: boolean
@@ -28,13 +26,20 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      build_code: ${{ steps.version.outputs.build_code }}
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
       BUILD_CODE: ${{ inputs.build_code }}
-      PUBLISH: ${{ inputs.publish }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Check version and build code
+        id: version
+        shell: bash
         run: |
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             echo "::error::Run the release workflow from main."
@@ -44,53 +49,34 @@ jobs:
             echo "::error::Use a stable version such as 1.0.1."
             exit 1
           fi
-          if ! [[ "$BUILD_CODE" =~ ^[1-9][0-9]{0,4}$ ]] || (( BUILD_CODE > 65535 )); then
-            echo "::error::Build code must be between 1 and 65535."
+          source .github/scripts/release-build-code.sh
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if [[ -n "$previous" && ( "$previous" == "v$VERSION" || "$(printf '%s\n' "$previous" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ) ]]; then
+            echo "::error::Release version must be newer than $previous."
             exit 1
           fi
 
-          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-            --limit 1 --json tagName --jq '.[0].tagName // ""')"
-          if [[ -n "$previous" ]]; then
-            if [[ "$previous" == "v$VERSION" || "$(printf '%s\n' "$previous" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ]]; then
-              echo "::error::Release version must be newer than $previous."
-              exit 1
-            fi
-            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$RUNNER_TEMP"
-            previous_code="$(jq -er '.buildCode | numbers' "$RUNNER_TEMP/release-info.json")"
-            if (( BUILD_CODE <= previous_code )); then
-              echo "::error::Build code must be greater than $previous_code."
-              exit 1
-            fi
+          nightly="$(latest_nightly_tag)"
+          nightly_base="${nightly%%-nightly.*}"
+          if [[ -n "$nightly" && "$(printf '%s\n' "$nightly_base" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ]]; then
+            echo "::error::Release version must be at least $nightly_base to upgrade $nightly."
+            exit 1
           fi
-
-          # Preparing a draft is safe even if a nightly already has a higher build code.
-          latest_nightly="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(.prerelease and (.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]+$"))) | .tag_name' |
-            sort -V | tail -1)"
-          if [[ -n "$latest_nightly" ]]; then
-            nightly_base="${latest_nightly%%-nightly.*}"
-            if [[ "$(printf '%s\n' "$nightly_base" "v$VERSION" | sort -V | tail -1)" != "v$VERSION" ]]; then
-              message="Release version must be at least $nightly_base to upgrade $latest_nightly."
-              if [[ "$PUBLISH" == true ]]; then echo "::error::$message"; exit 1; fi
-              echo "::warning::$message"
-            fi
-            nightly_dir="$(mktemp -d)"
-            gh release download "$latest_nightly" --repo "$GITHUB_REPOSITORY" --pattern release-info.json --dir "$nightly_dir"
-            nightly_code="$(jq -er '.buildCode | numbers' "$nightly_dir/release-info.json")"
-            if (( BUILD_CODE <= nightly_code )); then
-              message="Build code must be greater than nightly build $nightly_code ($latest_nightly) for an in-place update."
-              if [[ "$PUBLISH" == true ]]; then echo "::error::$message"; exit 1; fi
-              echo "::warning::$message"
-            fi
+          minimum="$(next_build_code "$previous" "$nightly")"
+          BUILD_CODE="${BUILD_CODE:-$minimum}"
+          if ! [[ "$BUILD_CODE" =~ ^[1-9][0-9]{0,4}$ ]] || (( BUILD_CODE < minimum || BUILD_CODE > 65535 )); then
+            echo "::error::Build code must be between $minimum and 65535."
+            exit 1
           fi
+          echo "build_code=$BUILD_CODE" >> "$GITHUB_OUTPUT"
 
   android:
     needs: validate
     uses: ./.github/workflows/android.yml
     with:
       version: ${{ inputs.version }}
-      build_code: ${{ inputs.build_code }}
+      build_code: ${{ needs.validate.outputs.build_code }}
     secrets:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -104,7 +90,7 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ inputs.version }}
-      build_code: ${{ inputs.build_code }}
+      build_code: ${{ needs.validate.outputs.build_code }}
 
   web:
     needs: validate
@@ -113,14 +99,14 @@ jobs:
       version: ${{ inputs.version }}
 
   release:
-    needs: [android, desktop, web]
+    needs: [validate, android, desktop, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
-      BUILD_CODE: ${{ inputs.build_code }}
+      BUILD_CODE: ${{ needs.validate.outputs.build_code }}
       PUBLISH: ${{ inputs.publish }}
     steps:
       - uses: actions/download-artifact@v4
@@ -173,7 +159,9 @@ jobs:
       - name: Create GitHub release
         run: |
           tag="v$VERSION"
-          if [[ "$VERSION" == 1.0.0 ]]; then
+          existing="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish 2>/dev/null || true)"
+          if [[ -n "$existing" ]]; then
+            jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit' <<< "$existing"
             assets=()
             for path in release/*; do
               [[ "$path" != release/aveu-extension-* ]] && assets+=("$path")

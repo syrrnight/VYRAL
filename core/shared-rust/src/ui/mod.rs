@@ -914,8 +914,8 @@ impl App {
             transfer: transfer_handle,
             xfer: Default::default(),
             jam: Default::default(),
-            jam_server: get("jam_server")
-                .unwrap_or_else(|| crate::jam::SERVER.trim_start_matches("https://").to_owned()),
+            jam_server: crate::jam::server_url(get("jam_server").as_deref().unwrap_or_default())
+                .trim_start_matches("https://").to_owned(),
             toast: None,
             actions: Vec::new(),
             dialog: None,

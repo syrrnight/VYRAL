@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 const LATEST: &str = "https://api.github.com/repos/syrrnight/aveu/releases/latest";
 const RELEASES_LIST: &str = "https://api.github.com/repos/syrrnight/aveu/releases?per_page=100";
 const BY_TAG: &str = "https://api.github.com/repos/syrrnight/aveu/releases/tags/v";
+const RELEASE_DOWNLOAD: &str = "https://github.com/syrrnight/aveu/releases/download";
 pub const RELEASES: &str = "https://github.com/syrrnight/aveu/releases";
 
 type Notes = Arc<Mutex<std::collections::HashMap<String, Option<String>>>>;
@@ -136,29 +137,52 @@ fn nightly_tag(tag: &str) -> bool {
     stable_tag(&format!("v{stable}")) && build.parse::<u64>().is_ok_and(|n| n > 0)
 }
 
-fn latest_channel_release(releases: &serde_json::Value) -> Option<&serde_json::Value> {
-    releases.as_array()?.iter().filter(|release| {
-        if release["draft"].as_bool() != Some(false) {
-            return false;
+fn channel_tag<'a>(release: &'a serde_json::Value, current: &str, nightly: bool) -> Option<&'a str> {
+    let tag = release["tag_name"].as_str()?;
+    if release["draft"].as_bool() != Some(false) ||
+        newer(current.split('-').next()?, tag.split('-').next()?)
+    {
+        return None;
+    }
+    match release["prerelease"].as_bool() {
+        Some(true) if nightly && nightly_tag(tag) => Some(tag),
+        Some(false) if stable_tag(tag) => Some(tag),
+        _ => None,
+    }
+}
+
+fn newer_build(info: &serde_json::Value, tag: &str, installed: u64) -> Option<u64> {
+    let code = info["buildCode"].as_u64()?;
+    (info["version"] == tag.trim_start_matches('v') && code > installed && code <= 65535).then_some(code)
+}
+
+async fn latest_channel_release(http: &reqwest::Client, current: &str, nightly: bool) -> anyhow::Result<Option<serde_json::Value>> {
+    let feed = if nightly { RELEASES_LIST } else { LATEST };
+    let payload: serde_json::Value = http.get(feed).send().await?.error_for_status()?.json().await?;
+    let releases = payload.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(&payload));
+    let mut best = None;
+    let mut best_code = include_str!("../../../app/desktop/build-code").trim().parse()?;
+    for release in releases {
+        let Some(tag) = channel_tag(release, current, nightly) else { continue };
+        let want = asset_name(tag.trim_start_matches('v'));
+        if !release["assets"].as_array().is_some_and(|assets| assets.iter().any(|asset| asset["name"] == want.as_str())) {
+            continue;
         }
-        let Some(tag) = release["tag_name"].as_str() else { return false };
-        match release["prerelease"].as_bool() {
-            Some(true) => nightly_tag(tag),
-            Some(false) => stable_tag(tag),
-            None => false,
-        }
-    }).max_by(|a, b| {
-        let (Some(a), Some(b)) = (a["tag_name"].as_str(), b["tag_name"].as_str()) else {
-            return std::cmp::Ordering::Equal;
+        let info = async {
+            let response = http.get(format!("{RELEASE_DOWNLOAD}/{tag}/release-info.json")).send().await?.error_for_status()?;
+            response.json::<serde_json::Value>().await
         };
-        if newer(a, b) {
-            std::cmp::Ordering::Greater
-        } else if newer(b, a) {
-            std::cmp::Ordering::Less
-        } else {
-            std::cmp::Ordering::Equal
+        match info.await {
+            Ok(info) => {
+                if let Some(code) = newer_build(&info, tag, best_code) {
+                    best = Some(release);
+                    best_code = code;
+                }
+            }
+            Err(error) => log::warn!("update metadata for {tag}: {error}"),
         }
-    })
+    }
+    Ok(best.cloned())
 }
 
 impl Updater {
@@ -230,23 +254,21 @@ impl Updater {
     async fn run(&self, nightly: bool) -> anyhow::Result<State> {
         let http = client()?;
         let current = current_version();
-        let release: serde_json::Value = if let Some(feed) = std::env::var("AVEU_UPDATE_FEED").ok() {
-            http.get(feed).send().await?.error_for_status()?.json().await?
-        } else if nightly {
-            let releases: serde_json::Value = http.get(RELEASES_LIST).send().await?.error_for_status()?.json().await?;
-            let Some(release) = latest_channel_release(&releases) else {
-                log::info!("update: no stable or nightly release is available");
+        let custom_feed = std::env::var("AVEU_UPDATE_FEED").ok();
+        let release: serde_json::Value = if let Some(feed) = &custom_feed {
+            http.get(feed.as_str()).send().await?.error_for_status()?.json().await?
+        } else {
+            let Some(release) = latest_channel_release(&http, &current, nightly).await? else {
+                log::info!("update: {current} is current");
                 return Ok(State::UpToDate);
             };
-            release.clone()
-        } else {
-            http.get(LATEST).send().await?.error_for_status()?.json().await?
+            release
         };
         let tag = release["tag_name"].as_str().unwrap_or_default();
         if let Some(body) = release["body"].as_str() {
             self.notes.lock().unwrap().insert(tag.trim_start_matches('v').to_owned(), Some(body.to_owned()));
         }
-        if !newer(tag, &current) {
+        if custom_feed.is_some() && !newer(tag, &current) {
             log::info!("update: {current} is current (latest {tag})");
             return Ok(State::UpToDate);
         }
@@ -482,18 +504,33 @@ fn client() -> anyhow::Result<reqwest::Client> {
 
 #[cfg(test)]
 mod tests {
-    use super::{latest_channel_release, newer};
+    use super::{channel_tag, newer, newer_build};
 
     #[test]
-    fn nightly_channel_selects_newest_published_stable_or_nightly() {
+    fn channels_accept_same_version_nightlies_only_when_enabled() {
         let releases = serde_json::json!([
-            {"tag_name": "v1.0.2-nightly.8", "prerelease": true, "draft": false},
+            {"tag_name": "v1.0.1-nightly.6", "prerelease": true, "draft": false},
             {"tag_name": "v1.0.2", "prerelease": false, "draft": false},
-            {"tag_name": "v1.0.3-nightly.2", "prerelease": true, "draft": true},
-            {"tag_name": "v1.0.3-nightly.1", "prerelease": true, "draft": false},
-            {"tag_name": "v1.0.4-rc.1", "prerelease": true, "draft": false}
+            {"tag_name": "v1.0.2-nightly.7", "prerelease": true, "draft": false},
+            {"tag_name": "v1.0.2-nightly.8", "prerelease": true, "draft": true},
+            {"tag_name": "AIModels", "prerelease": true, "draft": false}
         ]);
-        assert_eq!(latest_channel_release(&releases).unwrap()["tag_name"], "v1.0.3-nightly.1");
+        assert_eq!(channel_tag(&releases[0], "1.0.1", true), Some("v1.0.1-nightly.6"));
+        assert_eq!(channel_tag(&releases[1], "1.0.1-nightly.6", false), Some("v1.0.2"));
+        assert_eq!(channel_tag(&releases[2], "1.0.2", true), Some("v1.0.2-nightly.7"));
+        assert_eq!(channel_tag(&releases[2], "1.0.2", false), None);
+        assert_eq!(channel_tag(&releases[0], "1.0.2", true), None);
+        assert_eq!(channel_tag(&releases[3], "1.0.2", true), None);
+        assert_eq!(channel_tag(&releases[4], "1.0.2", true), None);
+    }
+
+    #[test]
+    fn build_number_controls_installability() {
+        let build = |version, build_code| serde_json::json!({ "version": version, "buildCode": build_code });
+        assert_eq!(newer_build(&build("1.0.1", 2), "v1.0.1", 6), None);
+        assert_eq!(newer_build(&build("1.0.1-nightly.6", 8), "v1.0.1-nightly.6", 7), Some(8));
+        assert_eq!(newer_build(&build("1.0.2", 9), "v1.0.2", 8), Some(9));
+        assert_eq!(newer_build(&build("1.0.2-nightly.7", 10), "v1.0.2-nightly.7", 9), Some(10));
     }
 
     #[test]
@@ -512,5 +549,6 @@ mod tests {
         assert!(newer("v1.0.2", "1.0.2-nightly.1"));
         assert!(newer("v1.0.2-nightly.10", "1.0.2-nightly.9"));
         assert!(!newer("v1.0.2-nightly.10", "1.0.2"));
+        assert!(newer("v1.0.3-nightly.11", "1.0.2"));
     }
 }

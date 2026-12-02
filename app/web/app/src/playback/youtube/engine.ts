@@ -98,6 +98,7 @@ export class YouTubeEngine {
   onFatal: (videoId: string, message: string, permanent: boolean) => void = () => {};
   /** Raised when the engine moved a track to another client mid-playback. */
   onRecovered: (track: LoadedTrack) => void = () => {};
+  onAudioVariant: (videoId: string, label: string, stream: StreamStats & { client: string }) => void = () => {};
 
   constructor(audio: HTMLAudioElement) {
     this.audio = audio;
@@ -114,7 +115,7 @@ export class YouTubeEngine {
     const player = new shaka.Player();
     player.configure({
       manifest: { disableVideo: true, disableText: true, disableThumbnails: true },
-      abr: { enabled: false },
+      abr: { enabled: true },
       preferredAudioCodecs: this.preferredCodecs,
       // Based on Kira's streaming settings, with one measured change.
       //
@@ -141,6 +142,15 @@ export class YouTubeEngine {
     });
     await player.attach(this.audio);
     player.addEventListener('error', (event) => this.onShakaError((event as unknown as { detail: shaka.util.Error }).detail));
+    player.addEventListener('adaptation', () => {
+      const current = this.current;
+      if (!current) return;
+      const selected = this.activeAudio(player);
+      const mode = this.adapter ? 'SABR' : 'direct';
+      this.onAudioVariant(current.videoId, `${selected.label} ${mode} via ${current.client}`, {
+        ...selected.stats, mode, client: current.client,
+      });
+    });
     this.player = player;
     return player;
   }
@@ -233,13 +243,12 @@ export class YouTubeEngine {
     const manifest = direct ? await this.directManifest(resolved) : await this.sabrManifest(player, resolved);
     this.checkCurrent(generation);
     const mode = direct ? 'direct' : 'SABR';
+    player.configure({ abr: { restrictions: { maxBandwidth: 64_000 } } });
 
     await timed(`${client} ${mode} load`, videoId, () =>
       player.load(`data:application/dash+xml;base64,${btoa(manifest)}`, startSec, 'application/dash+xml'),
     );
     this.checkCurrent(generation);
-    const selected = this.selectAudio(player);
-    const format = `${selected.label} ${mode}`;
     if (direct) this.direct = resolved;
 
     if (autoplay) {
@@ -252,6 +261,10 @@ export class YouTubeEngine {
       });
     }
     await this.firstAudio(generation);
+    this.checkCurrent(generation);
+    const selected = this.activeAudio(player);
+    player.configure({ abr: { restrictions: { maxBandwidth: Infinity } } });
+    const format = `${selected.label} ${mode}`;
 
     const basic = info.basic_info;
     return {
@@ -290,7 +303,7 @@ export class YouTubeEngine {
     // InnerTubeX does on Android (`pot`, bound to the videoId).
     const pot = usesWebPo(client) ? await botguard.mint(videoId) : undefined;
     return info.toDash({
-      format_filter: (format) => format.has_video || !format.has_audio,
+      format_filter: (format) => format.has_video || !format.has_audio || Boolean(format.is_drc),
       url_transformer: (url) => {
         if (pot) url.searchParams.set('pot', pot);
         return url;
@@ -386,33 +399,24 @@ export class YouTubeEngine {
     adapter.setServerAbrFormats(streaming.adaptive_formats.map(buildSabrFormat));
 
     return info.toDash({
+      format_filter: (format) => Boolean(format.is_drc),
       manifest_options: { is_sabr: true, captions_format: 'vtt', include_thumbnails: false },
     });
   }
 
-  /** Picks Opus 251 (else AAC 140): the preferred codec's highest bitrate, avoiding DRC renditions. */
-  private selectAudio(player: shaka.Player): { label: string; stats: Omit<StreamStats, 'mode'> } {
-    const tracks = player.getVariantTracks().filter((t) => !/drc/i.test(t.originalAudioId ?? ''));
-    const statsOf = (t: shaka.extern.Track) => ({
-      codec: codecName(t.audioCodec),
-      itag: (t.originalAudioId ?? '').split('-')[0] || null,
-      bitrateKbps: Math.round((t.audioBandwidth ?? t.bandwidth) / 1000) || null,
-      sampleRateHz: t.audioSamplingRate,
-      channels: t.channelsCount,
-    });
-    for (const codec of this.preferredCodecs) {
-      const best = tracks
-        .filter((t) => t.audioCodec?.startsWith(codec))
-        .sort((a, b) => (b.audioBandwidth ?? b.bandwidth) - (a.audioBandwidth ?? a.bandwidth))[0];
-      if (best) {
-        if (!best.active) player.selectVariantTrack(best, true);
-        const itag = (best.originalAudioId ?? '').split('-')[0];
-        return { label: `${itag} ${codec} ${Math.round((best.audioBandwidth ?? best.bandwidth) / 1000)}kbps`, stats: statsOf(best) };
-      }
-    }
+  private activeAudio(player: shaka.Player): { label: string; stats: Omit<StreamStats, 'mode'> } {
     const active = player.getVariantTracks().find((t) => t.active);
     return active
-      ? { label: `${active.originalAudioId} ${active.audioCodec}`, stats: statsOf(active) }
+      ? {
+        label: `${active.originalAudioId} ${active.audioCodec}`,
+        stats: {
+          codec: codecName(active.audioCodec),
+          itag: (active.originalAudioId ?? '').split('-')[0] || null,
+          bitrateKbps: Math.round((active.audioBandwidth ?? active.bandwidth) / 1000) || null,
+          sampleRateHz: active.audioSamplingRate,
+          channels: active.channelsCount,
+        },
+      }
       : { label: 'unknown', stats: { codec: null, itag: null, bitrateKbps: null, sampleRateHz: null, channels: null } };
   }
 

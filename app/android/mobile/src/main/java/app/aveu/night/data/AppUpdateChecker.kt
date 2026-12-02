@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -66,9 +68,10 @@ object AppUpdateChecker {
         "https://api.github.com/repos/syrrnight/aveu/releases?per_page=100"
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/syrrnight/aveu/releases/latest"
+    private const val RELEASE_DOWNLOAD_URL = "https://github.com/syrrnight/aveu/releases/download"
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val releaseTag = Regex("[vV]?[0-9]+(?:\\.[0-9]+){0,2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?")
+    private val releaseTag = Regex("v[0-9]+\\.[0-9]+\\.[0-9]+(?:-nightly\\.[1-9][0-9]*)?")
 
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available = _available.asStateFlow()
@@ -103,9 +106,22 @@ object AppUpdateChecker {
                 supportedAbis = Build.SUPPORTED_ABIS.toList(),
                 apkPrefix = BuildConfig.UPDATE_APK_PREFIX,
                 includeNightly = nightly,
+                currentBuildCode = BuildConfig.VERSION_CODE,
+                releaseBuildCode = ::fetchBuildCode,
             )
         }
     }
+
+    private fun fetchBuildCode(tag: String): Int? = runCatching {
+        val request = Request.Builder().url("$RELEASE_DOWNLOAD_URL/$tag/release-info.json").build()
+        Http.client.newCall(request).execute().use { response ->
+            val body = response.body?.string()?.takeIf { response.isSuccessful } ?: return@use null
+            val info = json.parseToJsonElement(body).jsonObject
+            val version = tag.removePrefix("v")
+            info["buildCode"]?.jsonPrimitive?.intOrNull
+                ?.takeIf { info["version"]?.jsonPrimitive?.contentOrNull == version }
+        }
+    }.getOrNull()
 
     internal fun selectUpdate(
         payload: JsonElement,
@@ -113,6 +129,8 @@ object AppUpdateChecker {
         supportedAbis: List<String>,
         apkPrefix: String,
         includeNightly: Boolean,
+        currentBuildCode: Int,
+        releaseBuildCode: (String) -> Int?,
     ): UpdateInfo? {
         val releases = when (payload) {
             is JsonArray -> payload.filterIsInstance<JsonObject>()
@@ -120,15 +138,21 @@ object AppUpdateChecker {
             else -> emptyList()
         }
         var best: UpdateInfo? = null
+        var bestBuildCode = currentBuildCode
         for (release in releases) {
             if (release["draft"]?.jsonPrimitive?.booleanOrNull == true) continue
-            if (!includeNightly && release["prerelease"]?.jsonPrimitive?.booleanOrNull == true) continue
             val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: continue
             if (!releaseTag.matches(tag)) continue
-            val version = tag.removePrefix("v").removePrefix("V")
-            if (!isNewer(version, best?.version ?: currentVersion)) continue
+            val version = tag.removePrefix("v")
+            val nightly = "-nightly." in version
+            val prerelease = release["prerelease"]?.jsonPrimitive?.booleanOrNull == true
+            if (nightly != prerelease || (nightly && !includeNightly)) continue
+            if (!baseVersionAtLeast(version, currentVersion)) continue
             val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: continue
             val asset = selectUpdateApk(release, supportedAbis, apkPrefix) ?: continue
+            val buildCode = releaseBuildCode(tag) ?: continue
+            if (buildCode <= bestBuildCode) continue
+            bestBuildCode = buildCode
             best = UpdateInfo(
                 version = version,
                 releaseUrl = url,
@@ -302,9 +326,14 @@ object AppUpdateChecker {
         // exception here would crash the app (e.g. a dev build offered the
         // release package).
         val archive = runCatching { context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
-        if (!isExpectedPackage(archive?.packageName, context.packageName)) {
+        if (archive == null || !isExpectedPackage(archive.packageName, context.packageName)) {
             file.delete()
             _download.value = DownloadState.Failed("Downloaded APK is not ${context.packageName}")
+            return
+        }
+        if (PackageInfoCompat.getLongVersionCode(archive) <= BuildConfig.VERSION_CODE) {
+            file.delete()
+            _download.value = DownloadState.Failed(context.getString(R.string.update_build_not_newer))
             return
         }
         val signingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -388,54 +417,15 @@ object AppUpdateChecker {
                 .joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xff) }
         }.toSet()
 
-    /** A version split into its numeric dotted parts and whether it carries a "-suffix" (e.g. "-beta2"). */
-    private data class ParsedVersion(val parts: List<Int>, val preRelease: String?)
-
-    private fun parseVersion(raw: String): ParsedVersion {
-        val normalized = raw.removePrefix("v").removePrefix("V")
-        val dash = normalized.indexOf('-')
-        val base = if (dash >= 0) normalized.substring(0, dash) else normalized
-        val preRelease = if (dash >= 0) normalized.substring(dash + 1).takeIf(String::isNotBlank) else null
-        return ParsedVersion(base.split(".").map { it.toIntOrNull() ?: 0 }, preRelease)
-    }
-
-    /**
-     * Numeric, dot-separated comparison — "1.10" outranks "1.9" — with one
-     * extra rule: a "-betaN" build (see the debug build type's
-     * `versionNameSuffix` in app/build.gradle.kts) is treated as older than a
-     * plain release of the same numbers, since the beta by definition predates
-     * the tag it was testing toward. Without this, a beta and the release it
-     * matches compare equal and testers never get nudged onto the real build.
-     */
-    private fun isNewer(latest: String, current: String): Boolean {
-        val l = parseVersion(latest)
-        val c = parseVersion(current)
-        for (i in 0 until maxOf(l.parts.size, c.parts.size)) {
-            val a = l.parts.getOrElse(i) { 0 }
-            val b = c.parts.getOrElse(i) { 0 }
+    private fun baseVersionAtLeast(candidate: String, current: String): Boolean {
+        fun parts(version: String) = version.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val next = parts(candidate)
+        val installed = parts(current)
+        for (i in 0 until maxOf(next.size, installed.size)) {
+            val a = next.getOrElse(i) { 0 }
+            val b = installed.getOrElse(i) { 0 }
             if (a != b) return a > b
         }
-        if (l.preRelease == c.preRelease) return false
-        if (l.preRelease == null) return c.preRelease != null
-        if (c.preRelease == null) return false
-        return comparePreRelease(l.preRelease, c.preRelease) > 0
-    }
-
-    private fun comparePreRelease(left: String, right: String): Int {
-        val l = left.split('.', '-')
-        val r = right.split('.', '-')
-        for (i in 0 until maxOf(l.size, r.size)) {
-            val a = l.getOrNull(i) ?: return -1
-            val b = r.getOrNull(i) ?: return 1
-            val aNumber = a.toLongOrNull()
-            val bNumber = b.toLongOrNull()
-            val compared = if (aNumber != null && bNumber != null) {
-                aNumber.compareTo(bNumber)
-            } else {
-                a.compareTo(b, ignoreCase = true)
-            }
-            if (compared != 0) return compared
-        }
-        return 0
+        return true
     }
 }

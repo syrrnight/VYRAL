@@ -98,7 +98,7 @@
     <string name="theme_light">روشن</string>
     <string name="theme_dark">تیره</string>
     <string name="nightly_updates">به‌روزرسانی‌های شبانه</string>
-    <string name="nightly_updates_subtitle">نسخه‌های آزمایشی را پیش از انتشار پایدار دریافت کنید. برای بررسی کانال انتخابی، aveu را دوباره اجرا کنید.</string>
+    <string name="nightly_updates_subtitle">نسخه‌های شبانه را در کنار نسخه‌های پایدار دریافت کنید. برای بررسی کانال انتخابی، aveu را دوباره اجرا کنید.</string>
     <string name="hide_ai_music">پنهان کردن موسیقی تولیدشده با هوش مصنوعی</string>
     <string name="hide_ai_music_subtitle">موسیقی‌ها و پیشنهادهایی را که به‌عنوان تولیدشده با هوش مصنوعی شناسایی می‌شوند پنهان می‌کند.</string>
     <string name="wifi_only_downloads">دانلود فقط با Wi-Fi</string>
@@ -150,4 +150,5 @@
   <string name="list_scrollbar_subtitle">برای جابه‌جایی سریع در فهرست‌های پخش، آلبوم‌ها و دانلودها، نوار کنار صفحه را بکشید.</string>
   <string name="size_percent">%1$d%%</string>
   <string name="update_signing_key_mismatch">این به‌روزرسانی با کلید ناشر دیگری امضا شده و نمی‌تواند جایگزین این نصب شود.</string>
+  <string name="update_build_not_newer">شمارهٔ ساخت این نسخه قدیمی‌تر یا برابر با نسخهٔ نصب‌شده است.</string>
 </resources>

@@ -50,11 +50,15 @@ jobs:
         shell: bash
         run: |
           version=$(awk -F '"' '/^version = "/ {print $2; exit}' app/desktop/Cargo.toml)
-          build_code=$(tr -d '\r\n' < app/desktop/build-code)
-          if [[ "$version" != "$VERSION" || "$build_code" != "$BUILD_CODE" ]]; then
-            echo 'Desktop Cargo version or build code does not match the release.' >&2
+          if [[ "$version" != "$VERSION" ]]; then
+            echo 'Desktop Cargo version does not match the release.' >&2
             exit 1
           fi
+          if ! [[ "$BUILD_CODE" =~ ^[1-9][0-9]{0,4}$ ]] || (( BUILD_CODE > 65535 )); then
+            echo 'Desktop build code must be between 1 and 65535.' >&2
+            exit 1
+          fi
+          printf '%s\n' "$BUILD_CODE" > app/desktop/build-code
 
       - name: Stamp nightly metadata
         if: inputs.nightly

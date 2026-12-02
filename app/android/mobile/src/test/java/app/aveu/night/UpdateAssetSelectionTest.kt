@@ -55,19 +55,57 @@ class UpdateAssetSelectionTest {
             releaseEntry("v1.0.1-nightly.10", prerelease = true),
             releaseEntry("v1.0.1", prerelease = false),
         ))
-        val update = AppUpdateChecker.selectUpdate(feed, "1.0.0", emptyList(), "aveu-", includeNightly = true)
+        val update = AppUpdateChecker.selectUpdate(feed, "1.0.0", emptyList(), "aveu-", true, 1) {
+            if (it == "v1.0.1") 3 else 2
+        }
         assertEquals("1.0.1", update?.version)
     }
 
     @Test
     fun `nightlies remain opt-in and do not downgrade an equal stable version`() {
         val feed = JsonArray(listOf(releaseEntry("v1.0.1-nightly.1", prerelease = true)))
-        assertNull(AppUpdateChecker.selectUpdate(feed, "1.0.0", emptyList(), "aveu-", includeNightly = false))
-        assertNull(AppUpdateChecker.selectUpdate(feed, "1.0.1", emptyList(), "aveu-", includeNightly = true))
+        assertNull(AppUpdateChecker.selectUpdate(feed, "1.0.0", emptyList(), "aveu-", false, 1) { 2 })
+        assertNull(AppUpdateChecker.selectUpdate(feed, "1.0.1", emptyList(), "aveu-", true, 2) { 2 })
         assertEquals(
             "1.0.1-nightly.1",
-            AppUpdateChecker.selectUpdate(feed, "1.0.0", emptyList(), "aveu-", includeNightly = true)?.version,
+            AppUpdateChecker.selectUpdate(feed, "1.0.0", emptyList(), "aveu-", true, 1) { 2 }?.version,
         )
+    }
+
+    @Test
+    fun `nightly can move to stable and back without offering a downgrade`() {
+        val nightlyOne = releaseEntry("v1.0.1-nightly.1", prerelease = true)
+        val sameVersionNightly = releaseEntry("v1.0.1-nightly.2", prerelease = true)
+        val stableTwo = releaseEntry("v1.0.2", prerelease = false)
+        val nightlyTwo = releaseEntry("v1.0.2-nightly.3", prerelease = true)
+        val codes = mapOf("v1.0.1-nightly.1" to 9, "v1.0.1-nightly.2" to 10, "v1.0.2" to 11, "v1.0.2-nightly.3" to 12)
+
+        fun select(current: String, code: Int, includeNightly: Boolean, vararg candidates: JsonObject) =
+            AppUpdateChecker.selectUpdate(
+                payload = JsonArray(candidates.toList()),
+                currentVersion = current,
+                supportedAbis = emptyList(),
+                apkPrefix = "aveu-",
+                includeNightly = includeNightly,
+                currentBuildCode = code,
+                releaseBuildCode = codes::get,
+            )?.version
+
+        assertEquals("1.0.1-nightly.1", select("1.0.1", 8, true, nightlyOne))
+        assertEquals("1.0.1-nightly.2", select("1.0.1-nightly.1", 9, true, sameVersionNightly))
+        assertEquals("1.0.2", select("1.0.1-nightly.1", 9, false, nightlyTwo, stableTwo))
+        assertEquals("1.0.2-nightly.3", select("1.0.2", 11, true, nightlyTwo))
+
+        assertNull(select("1.0.1-nightly.5", 12, true, stableTwo))
+        assertNull(select("1.0.1", 12, true, nightlyTwo))
+        assertNull(select("1.0.1", 8, true, releaseEntry("v1.0.4", prerelease = false)))
+    }
+
+    @Test
+    fun `published stable build is hidden from a higher nightly build`() {
+        val stable = releaseEntry("v1.0.1", prerelease = false)
+        assertNull(AppUpdateChecker.selectUpdate(stable, "1.0.1-nightly.5", emptyList(), "aveu-", false, 6) { 2 })
+        assertEquals("1.0.1", AppUpdateChecker.selectUpdate(stable, "1.0.0", emptyList(), "aveu-", false, 1) { 2 }?.version)
     }
 
     private fun releaseEntry(tag: String, prerelease: Boolean): JsonObject = JsonObject(

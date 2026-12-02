@@ -200,6 +200,12 @@ function getDecks(): Promise<Deck[]> {
         const entry = queue[index];
         applyTrack(track, entry?.track.videoId === track.videoId ? entry.track : undefined);
       };
+      engine.onAudioVariant = (videoId, streamInfo, stream) => {
+        const { nowPlaying } = usePlayer.getState();
+        if (decks?.[active] === deck && nowPlaying?.videoId === videoId) {
+          usePlayer.setState({ nowPlaying: { ...nowPlaying, streamInfo, stream } });
+        }
+      };
       bindElement(deck, n);
       return deck;
     });

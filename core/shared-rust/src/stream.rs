@@ -371,7 +371,7 @@ async fn fetch_range(http: &reqwest::Client, url: &str, ua: &str, a: u64, b: u64
 
 async fn ranges_supported(http: &reqwest::Client, url: &str, ua: &str) -> bool {
     match tokio::time::timeout(STALL, http.get(url).header("User-Agent", ua).header("Range", "bytes=0-0").header("Accept-Encoding", "identity").send()).await {
-        Ok(Ok(r)) => r.status() == reqwest::StatusCode::PARTIAL_CONTENT,
+        Ok(Ok(r)) => r.status() != reqwest::StatusCode::OK,
         _ => true,
     }
 }
