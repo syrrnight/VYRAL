@@ -1596,6 +1596,11 @@ impl eframe::App for App {
         self.tray_window(ctx);
         self.window_hidden =
             self.tray.is_some() || ctx.input(|i| i.viewport().minimized == Some(true));
+        if self.mini.popup_open
+            && (self.window_hidden || ctx.input(|i| i.viewport().visible() == Some(false)))
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        }
         self.sync_discord();
         self.sync_lastfm();
         self.sync_server_queue(ctx, now);
@@ -1669,6 +1674,7 @@ impl eframe::App for App {
             dev_screenshot(&ctx, now);
             return;
         }
+        mini::popup(self, &ctx, now);
         let app_style = &look.app;
         titlebar::set_fullscreen(&ctx, self.fullscreen);
         let layout = self.mini.layout(&ctx);
