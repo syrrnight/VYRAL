@@ -38,6 +38,7 @@ import app.aveu.night.BuildConfig
 import app.aveu.night.R
 import app.aveu.night.data.AppUpdateChecker
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.stats.LiveListening
 import app.aveu.night.data.settings.PendingLibraryChanges
 import app.aveu.night.data.settings.TvSettings
 import app.aveu.night.ui.MainViewModel
@@ -84,6 +85,7 @@ fun TvSettingsScreen(
     val localOnlyMode by AppSettings.localOnlyMode.collectAsState()
     val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsState()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
+    val shareListening by LiveListening.enabled.collectAsState()
     val hideAiMusic by AppSettings.hideAiMusic.collectAsState()
     val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsState()
 
@@ -467,6 +469,15 @@ fun TvSettingsScreen(
                 )
             }
 
+            item {
+                val detail = stringResource(R.string.share_listening_status_detail)
+                TvListRow(
+                    title = stringResource(R.string.share_listening_status),
+                    value = onOff(shareListening),
+                    onFocused = { blurb = detail },
+                    onClick = { LiveListening.setEnabled(!shareListening) },
+                )
+            }
             item { TvListHeader("Software updates") }
             item {
                 val nightlyTitle = stringResource(R.string.nightly_updates)

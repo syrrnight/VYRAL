@@ -38,6 +38,7 @@ import app.aveu.night.data.listentogether.ListenTogether
 import app.aveu.night.data.scrobbling.LastFM
 import app.aveu.night.data.scrobbling.ScrobbleRetry
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.stats.LiveListening
 import app.aveu.night.data.settings.SearchHistory
 import app.aveu.night.data.sources.SourceRegistry
 import app.aveu.night.data.stats.ArtistFacts
@@ -152,6 +153,7 @@ class AveuApplication : Application(), SingletonImageLoader.Factory, Configurati
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
+        LiveListening.init(this)
         // The durable scrobble queue: it has to be open before the first listen
         // can be accepted, and delivery starts from the flush below.
         ScrobbleRetry.install(this)

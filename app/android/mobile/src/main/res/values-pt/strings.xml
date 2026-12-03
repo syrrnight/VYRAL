@@ -1616,4 +1616,6 @@
   <string name="mini_player_size">Tamanho do minirreprodutor</string>
   <string name="mini_player_size_subtitle">Aumentar o minirreprodutor.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Partilhar o estado de reprodução</string>
+    <string name="share_listening_status_detail">Inclui este leitor na contagem pública de ouvintes da aveu enquanto estiver a reproduzir música.</string>
 </resources>

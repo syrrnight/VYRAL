@@ -24,6 +24,7 @@
         <exclude domain="sharedpref" path="aveu_party_secret.xml" />
         <exclude domain="sharedpref" path="aveu_party_secret_plain.xml" />
         <exclude domain="sharedpref" path="aveu_listen_together.xml" />
+        <exclude domain="sharedpref" path="aveu_live_listening.xml" />
         <!-- Drive backup: the account grant belongs to this phone (see DriveBackup). -->
         <exclude domain="sharedpref" path="aveu_drive_backup.xml" />
         <!-- Other devices' listening and what this one last uploaded: Drive sync's, and re-fetched from Drive. -->
@@ -50,6 +51,7 @@
         <exclude domain="sharedpref" path="aveu_party_secret.xml" />
         <exclude domain="sharedpref" path="aveu_party_secret_plain.xml" />
         <exclude domain="sharedpref" path="aveu_listen_together.xml" />
+        <exclude domain="sharedpref" path="aveu_live_listening.xml" />
         <!-- Drive backup: the account grant belongs to this phone (see DriveBackup). -->
         <exclude domain="sharedpref" path="aveu_drive_backup.xml" />
         <!-- Other devices' listening and what this one last uploaded: Drive sync's, and re-fetched from Drive. -->

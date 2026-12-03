@@ -133,6 +133,7 @@ import app.aveu.night.data.TrackLog
 import app.aveu.night.data.discord.DiscordRPC
 import app.aveu.night.data.discord.discordAudioQualityLine
 import app.aveu.night.data.innertube.PlaybackTracker
+import app.aveu.night.data.stats.LiveListening
 import app.aveu.night.data.stats.ListeningRecorder
 import app.aveu.night.data.innertube.PlayerClient
 import app.aveu.night.data.innertube.StreamResolver
@@ -986,6 +987,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            LiveListening.setPlaying(if (castPlayback.active) castPlayback.isPlaying else isPlaying)
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -7291,6 +7293,7 @@ class PlaybackService : MediaLibraryService() {
                 // that happened to be first would go on reporting a player that
                 // has been silent since the last crossfade.
                 val player = this@PlaybackService.player
+                LiveListening.setPlaying(if (castPlayback.active) castPlayback.isPlaying else player?.isPlaying == true)
                 if (player != null && player.isPlaying) {
                     lastPositionSeconds = player.currentPosition / 1000
                     player.currentMediaItem?.mediaId?.let {
@@ -8517,6 +8520,7 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        LiveListening.setPlaying(false)
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null

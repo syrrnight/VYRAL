@@ -1658,4 +1658,6 @@
   <string name="mini_player_size">Rozmiar mini odtwarzacza</string>
   <string name="mini_player_size_subtitle">Zwiększ rozmiar mini odtwarzacza.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Udostępniaj stan odtwarzania</string>
+    <string name="share_listening_status_detail">Uwzględnij ten odtwarzacz w publicznym liczniku słuchaczy aveu podczas odtwarzania muzyki.</string>
 </resources>

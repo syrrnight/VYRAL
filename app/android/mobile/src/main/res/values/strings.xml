@@ -278,6 +278,8 @@
     <string name="theme_system" translatable="false">System</string>
     <string name="theme_light" translatable="false">Light</string>
     <string name="theme_dark" translatable="false">Dark</string>
+    <string name="share_listening_status">Share listening status</string>
+    <string name="share_listening_status_detail">Include this player in aveu’s public Listening now count while music is playing.</string>
     <string name="nightly_updates" translatable="false">Nightly updates</string>
     <string name="nightly_updates_subtitle" translatable="false">Receive nightly builds as well as stable releases. Restart aveu to check the selected channel.</string>
     <string name="hide_ai_music" translatable="false">Hide AI-generated music</string>

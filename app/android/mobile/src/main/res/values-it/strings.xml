@@ -1550,4 +1550,6 @@
   <string name="mini_player_size">Dimensione del mini player</string>
   <string name="mini_player_size_subtitle">Aumenta il mini player.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Condividi lo stato di ascolto</string>
+    <string name="share_listening_status_detail">Includi questo lettore nel conteggio pubblico di chi ascolta su aveu mentre la musica è in riproduzione.</string>
 </resources>

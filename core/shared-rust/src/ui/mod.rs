@@ -511,6 +511,7 @@ pub struct App {
     update_checked: Option<f64>,
     update_announced: bool,
     pub(super) nightly_updates: bool,
+    listening_presence: crate::live_listening::ListeningPresence,
     notes_dialog: Option<notes::NotesDialog>,
     whats_new: Option<String>,
     restart_for_update: bool,
@@ -795,6 +796,9 @@ impl App {
             update_checked: None,
             update_announced: false,
             nightly_updates: get("nightly_updates").is_some_and(|v| v == "1"),
+            listening_presence: crate::live_listening::ListeningPresence::new(
+                get("share_listening_status").is_some_and(|v| v == "1"),
+            ),
             notes_dialog: None,
             whats_new: {
                 let current = crate::update::current_version();
@@ -1605,6 +1609,8 @@ impl eframe::App for App {
         self.sync_lastfm();
         self.sync_server_queue(ctx, now);
         self.tick_updates(ctx, now);
+        let listening = self.playing() && !self.buffering && !self.offline_only;
+        self.listening_presence.sync(&self.backend, listening);
         let np = widgets::NowPlaying {
             song: self.current_id().map(str::to_owned),
             source: self.queue_source.clone(),
@@ -2006,6 +2012,7 @@ impl eframe::App for App {
         storage.set_string("drag_shelves", b(self.drag_shelves));
         storage.set_string("hide_home_videos", b(self.hide_home_videos));
         storage.set_string("nightly_updates", b(self.nightly_updates));
+        storage.set_string("share_listening_status", b(self.listening_presence.enabled));
         storage.set_string("local_only_mode", b(self.local_only));
         storage.set_string("offline_only_mode", b(self.offline_only));
         storage.set_string("hide_ai_music", b(self.hide_ai_music));

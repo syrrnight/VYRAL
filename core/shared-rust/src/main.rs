@@ -45,6 +45,7 @@ mod tray;
 mod turnstile;
 mod ui;
 mod update;
+mod live_listening;
 mod webmusic;
 mod ytdlp;
 mod ytm;

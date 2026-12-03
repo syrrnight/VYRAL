@@ -1578,4 +1578,6 @@
   <string name="mini_player_size">ミニプレーヤーのサイズ</string>
   <string name="mini_player_size_subtitle">ミニプレーヤーを拡大します。</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">再生状況を共有</string>
+    <string name="share_listening_status_detail">音楽の再生中に、このプレーヤーを aveu の公開リスナー数に含めます。</string>
 </resources>

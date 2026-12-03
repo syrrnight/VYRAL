@@ -8,12 +8,17 @@
   "observability": { "enabled": true },
   "exports": {
     "PartyDirectory": { "type": "durable-object", "storage": "sqlite" },
-    "PartyRoom": { "type": "durable-object", "storage": "sqlite" }
+    "PartyRoom": { "type": "durable-object", "storage": "sqlite" },
+    "LiveListeners": { "type": "durable-object", "storage": "sqlite" }
   },
+  "ratelimits": [
+    { "name": "LISTENER_RATE_LIMIT", "namespace_id": "176105", "simple": { "limit": 60, "period": 60 } }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "PARTY_DIRECTORY", "class_name": "PartyDirectory" },
-      { "name": "PARTY_ROOMS", "class_name": "PartyRoom" }
+      { "name": "PARTY_ROOMS", "class_name": "PartyRoom" },
+      { "name": "LIVE_LISTENERS", "class_name": "LiveListeners" }
     ]
   }
 }

@@ -1583,4 +1583,6 @@
   <string name="mini_player_size">ขนาดเครื่องเล่นขนาดเล็ก</string>
   <string name="mini_player_size_subtitle">เพิ่มขนาดเครื่องเล่นขนาดเล็ก</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">แชร์สถานะการฟัง</string>
+    <string name="share_listening_status_detail">รวมเครื่องเล่นนี้ในจำนวนผู้ฟังสาธารณะของ aveu ขณะที่กำลังเล่นเพลง</string>
 </resources>
