@@ -1650,4 +1650,6 @@
   <string name="mini_player_size">Размер мини-плеера</string>
   <string name="mini_player_size_subtitle">Увеличить мини-плеер.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Делиться статусом воспроизведения</string>
+    <string name="share_listening_status_detail">Учитывать этот плеер в публичном счётчике слушателей aveu во время воспроизведения музыки.</string>
 </resources>

@@ -3728,6 +3728,15 @@ pub(super) fn settings_updates(app: &mut App, ui: &mut Ui) {
             },
         );
     });
+    section_label(ui, "Privacy", None);
+    settings_card(ui, |ui| {
+        setting_row(
+            ui,
+            "Share listening status",
+            Some("Include this player in aveu’s public Listening now count while music is playing."),
+            |ui| { toggle(ui, &mut app.listening_presence.enabled, "Share listening status"); },
+        );
+    });
     section_label(ui, "Software updates", None);
     settings_card(ui, |ui| {
         setting_row(

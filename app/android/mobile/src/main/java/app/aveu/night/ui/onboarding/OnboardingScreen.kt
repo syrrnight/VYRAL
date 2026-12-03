@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aveu.night.R
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.stats.LiveListening
 import app.aveu.night.data.AppUpdateChecker
 import app.aveu.night.data.settings.ThemeMode
 import app.aveu.night.playback.smart.AutomixModels
@@ -309,6 +310,7 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
     val avoidRepeats by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val cellularCanvas by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val nightly by AppSettings.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
+    val shareListening by LiveListening.enabled.collectAsStateWithLifecycle()
     val updateScope = rememberCoroutineScope()
     val models by AppSettings.automixModelDownloadsEnabled.collectAsStateWithLifecycle()
     val appearance by AppSettings.themeMode.collectAsStateWithLifecycle()
@@ -443,6 +445,12 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
                 AppSettings.setNightlyUpdatesEnabled(enabled)
                 updateScope.launch { AppUpdateChecker.check() }
             },
+        )
+        SetupToggle(
+            title = stringResource(R.string.share_listening_status),
+            subtitle = stringResource(R.string.share_listening_status_detail),
+            checked = shareListening,
+            onCheckedChange = LiveListening::setEnabled,
         )
         SetupToggle(
             title = stringResource(R.string.onboarding_models_title),

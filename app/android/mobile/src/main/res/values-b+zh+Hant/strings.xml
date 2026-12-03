@@ -1577,4 +1577,6 @@
   <string name="mini_player_size">迷你播放器大小</string>
   <string name="mini_player_size_subtitle">放大迷你播放器。</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">分享播放狀態</string>
+    <string name="share_listening_status_detail">播放音樂時，將此播放器計入 aveu 公開顯示的線上收聽人數。</string>
 </resources>

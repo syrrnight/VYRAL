@@ -1563,4 +1563,6 @@
   <string name="mini_player_size">Mini oynatıcı boyutu</string>
   <string name="mini_player_size_subtitle">Mini oynatıcının boyutunu artır.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Dinleme durumunu paylaş</string>
+    <string name="share_listening_status_detail">Müzik çalarken bu oynatıcıyı aveu\'nun herkese açık dinleyici sayısına dahil et.</string>
 </resources>

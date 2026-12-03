@@ -592,8 +592,8 @@ impl Backend {
         crate::proxy::http()
     }
 
-    pub fn spawn<F: Future<Output = ()> + Send + 'static>(&self, f: F) {
-        self.rt.spawn(f);
+    pub fn spawn<F: Future<Output = ()> + Send + 'static>(&self, f: F) -> tokio::task::JoinHandle<()> {
+        self.rt.spawn(f)
     }
 
     pub fn wake(&self) {

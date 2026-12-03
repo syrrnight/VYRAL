@@ -1577,4 +1577,6 @@
   <string name="mini_player_size">Ukuran pemutar mini</string>
   <string name="mini_player_size_subtitle">Perbesar pemutar mini.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Bagikan status mendengarkan</string>
+    <string name="share_listening_status_detail">Sertakan pemutar ini dalam hitungan pendengar publik aveu saat musik diputar.</string>
 </resources>

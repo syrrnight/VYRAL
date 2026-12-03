@@ -8,6 +8,7 @@ import { useDiscord } from '@/extension/useDiscord';
 import { useExtension } from '@/extension/useExtension';
 import { useYtAuth } from '@/extension/useYtAuth';
 import { useParty } from '@/party/useParty';
+import { useListeningSettings } from '@/lib/liveListening';
 import { useHistorySettings } from '@/playback/historyReporting';
 import { Select } from '@/components/Select';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
@@ -67,6 +68,7 @@ export default function SettingsPage() {
   const setShareHistory = useHistorySettings((s) => s.setShare);
   const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats } = usePlayer.getState();
   const [lyrics, setLyrics] = useState(false);
+  const { enabled: shareListening, setEnabled: setShareListening } = useListeningSettings();
   const present = extension.state === 'present';
   const discordText =
     discord.state === 'ready' && discord.discord.connected
@@ -135,6 +137,16 @@ export default function SettingsPage() {
             icon={<Glyph Icon={Users} color="#fa2d48" />}
             title="Listen Together"
             value={party.code ? `In party ${party.code}` : 'Listen in sync with friends'}
+          />
+        </section>
+
+        <h2 className={settingsUi.sectionHeader}>Privacy</h2>
+        <section className={settingsUi.group}>
+          <Toggle
+            label="Share listening status"
+            detail="Include this player in aveu’s public Listening now count while music is playing."
+            checked={shareListening}
+            onChange={setShareListening}
           />
         </section>
 

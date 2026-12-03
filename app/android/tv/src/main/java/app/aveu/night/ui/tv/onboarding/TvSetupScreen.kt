@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import app.aveu.night.R
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.stats.LiveListening
 import app.aveu.night.data.settings.TvSettings
 import app.aveu.night.data.AppUpdateChecker
 import app.aveu.night.ui.MainViewModel
@@ -250,6 +251,7 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
     val automix by AppSettings.smartFadeEnabled.collectAsState()
     val spatial by TvSettings.spatialAudioEnabled.collectAsState()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
+    val shareListening by LiveListening.enabled.collectAsState()
     val updateScope = rememberCoroutineScope()
 
     TvSetupPage(
@@ -283,6 +285,12 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
                         TvSettings.setSpatialAudioEnabled(!spatial)
                         TvSpatialAudioEngine.setEnabled(!spatial)
                     },
+                )
+                TvListRow(
+                    title = stringResource(R.string.share_listening_status),
+                    subtitle = stringResource(R.string.share_listening_status_detail),
+                    value = if (shareListening) "On" else "Off",
+                    onClick = { LiveListening.setEnabled(!shareListening) },
                 )
                 TvListRow(
                     title = stringResource(R.string.nightly_updates),

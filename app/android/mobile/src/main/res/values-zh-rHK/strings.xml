@@ -1572,4 +1572,6 @@
     <string name="source_requires_original_app">此來源只接受其官方應用程式的授權。</string>
     <string name="app_icon_black_on_white">白底黑字</string>
     <string name="app_icon_white_on_black">黑底白字</string>
+    <string name="share_listening_status">分享播放狀態</string>
+    <string name="share_listening_status_detail">播放音樂時，將此播放器計入 aveu 公開顯示的線上收聽人數。</string>
 </resources>

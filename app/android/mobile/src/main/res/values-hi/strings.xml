@@ -1606,4 +1606,6 @@
   <string name="mini_player_size">मिनी प्लेयर का आकार</string>
   <string name="mini_player_size_subtitle">मिनी प्लेयर का आकार बढ़ाएँ।</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">सुनने की स्थिति साझा करें</string>
+    <string name="share_listening_status_detail">संगीत बजने के दौरान इस प्लेयर को aveu की सार्वजनिक श्रोता संख्या में शामिल करें।</string>
 </resources>

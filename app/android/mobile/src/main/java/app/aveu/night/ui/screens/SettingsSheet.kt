@@ -163,6 +163,7 @@ import app.aveu.night.data.NerdStats
 import app.aveu.night.data.scrobbling.LastFM
 import app.aveu.night.data.listentogether.ListenTogether
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.stats.LiveListening
 import app.aveu.night.data.settings.PendingLibraryChanges
 import app.aveu.night.data.settings.OutputPcmMode
 import app.aveu.night.data.settings.BitPerfectMode
@@ -308,6 +309,7 @@ fun SettingsScreen(
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
+    val shareListening by LiveListening.enabled.collectAsStateWithLifecycle()
     val hideAiMusic by AppSettings.hideAiMusic.collectAsStateWithLifecycle()
     val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
     val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
@@ -1781,6 +1783,16 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setHideAiMusic(!hideAiMusic) },
+                )
+            }
+            val shareListeningTitle = stringResource(R.string.share_listening_status)
+            row(shareListeningTitle, "privacy", "usage") {
+                SettingsRow(
+                    icon = SfIcons.Info,
+                    title = shareListeningTitle,
+                    subtitle = stringResource(R.string.share_listening_status_detail),
+                    trailing = { IosSwitch(checked = shareListening, onCheckedChange = LiveListening::setEnabled) },
+                    onClick = { LiveListening.setEnabled(!shareListening) },
                 )
             }
             val nightlyUpdateTitle = stringResource(R.string.nightly_updates)

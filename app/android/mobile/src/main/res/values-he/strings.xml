@@ -1616,4 +1616,6 @@
   <string name="mini_player_size">גודל הנגן הממוזער</string>
   <string name="mini_player_size_subtitle">הגדלת הנגן הממוזער.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">שיתוף מצב ההאזנה</string>
+    <string name="share_listening_status_detail">לכלול את הנגן בספירה הציבורית של המאזינים הפעילים ב-aveu בזמן השמעת מוזיקה.</string>
 </resources>

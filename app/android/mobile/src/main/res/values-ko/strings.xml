@@ -1440,4 +1440,6 @@
   <string name="mini_player_size">미니 플레이어 크기</string>
   <string name="mini_player_size_subtitle">미니 플레이어의 크기를 키웁니다.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">청취 상태 공유</string>
+    <string name="share_listening_status_detail">음악이 재생되는 동안 이 플레이어를 aveu의 공개 청취자 수에 포함합니다.</string>
 </resources>

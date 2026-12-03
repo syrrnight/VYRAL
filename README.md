@@ -14,6 +14,7 @@ Android · Android TV · Windows · macOS · Linux · Web
 [![Latest stable release](https://img.shields.io/github/v/release/syrrnight/aveu?style=for-the-badge&label=stable&labelColor=0d1117)](https://github.com/syrrnight/aveu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/syrrnight/aveu/total?style=for-the-badge&labelColor=0d1117)](https://github.com/syrrnight/aveu/releases)
 [![GPL v3](https://img.shields.io/badge/license-GPL--3.0-30363d?style=for-the-badge&labelColor=0d1117)](LICENSE)
+[![Listening now](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Faveu.syrrnight.workers.dev%2Fapi%2Flisteners&query=%24.listeners&style=for-the-badge&label=listening%20now&labelColor=0d1117)](https://aveu.syrrnight.workers.dev/api/listeners)
 
 [**Download**](#download) · [**Features**](#features) · [**Build from source**](#build-from-source) · [**Contribute**](#contributing) · [**Website**](https://aveu-syrrnight.syrrnight.workers.dev/)
 
@@ -50,7 +51,7 @@ Android · Android TV · Windows · macOS · Linux · Web
   </tr>
 </table>
 
-Guest streaming depends on YouTube’s availability for the connection. Features vary by platform.
+Guest streaming depends on YouTube’s availability for the connection. Features vary by platform. The **Listening now** badge refreshes periodically and counts players that have enabled **Share listening status**.
 
 ---
 

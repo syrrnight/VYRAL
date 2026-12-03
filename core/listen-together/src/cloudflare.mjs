@@ -67,10 +67,27 @@ export default {
         const directory = env.PARTY_DIRECTORY.getByName(DIRECTORY_KEY);
         return statsResponse(await directory.listenerCounts());
       }
+      if (request.method === "GET" && url.pathname === "/api/listeners") {
+        const listeners = env.LIVE_LISTENERS.getByName("playing");
+        return jsonResponse({ listeners: await listeners.count() }, 200, {
+          "access-control-allow-origin": "*",
+          "cache-control": "public, max-age=15",
+        });
+      }
       const cors = allowedOrigin(request, env);
       if (cors === false) return jsonResponse({ error: "origin_not_allowed", message: "This browser origin is not allowed." }, 403);
       if (request.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), request, env);
 
+      if (request.method === "GET" && url.pathname === "/ws/listeners") {
+        if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+          return withCors(jsonResponse({ error: "upgrade_required" }, 426), request, env);
+        }
+        const ip = request.headers.get("cf-connecting-ip");
+        if (ip && !(await env.LISTENER_RATE_LIMIT.limit({ key: "aveu-listeners:" + ip })).success) {
+          return withCors(jsonResponse({ error: "listener_rate_limited" }, 429), request, env);
+        }
+        return env.LIVE_LISTENERS.getByName("playing").fetch(request);
+      }
       if (request.method === "GET" && url.pathname === "/healthz") {
         return withCors(jsonResponse({ ok: true, service: "aveu Listen Together" }), request, env);
       }
@@ -111,6 +128,37 @@ export default {
     }
   },
 };
+
+export class LiveListeners extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  fetch() {
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(Date.now());
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  count() {
+    const cutoff = Date.now() - 95_000;
+    return this.ctx.getWebSockets().filter((socket) => {
+      const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(socket);
+      return socket.readyState === WebSocket.OPEN &&
+        (lastPing?.getTime() ?? socket.deserializeAttachment()) > cutoff;
+    }).length;
+  }
+
+  webSocketMessage(socket) {
+    socket.close(1008, "Expected ping");
+  }
+
+  webSocketClose(socket) {
+    socket.close();
+  }
+}
 
 export class PartyDirectory extends DurableObject {
   constructor(ctx, env) {

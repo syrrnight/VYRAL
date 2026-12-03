@@ -1612,4 +1612,6 @@
   <string name="mini_player_size">Taille du mini-lecteur</string>
   <string name="mini_player_size_subtitle">Agrandir le mini-lecteur.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Partager le statut de lecture</string>
+    <string name="share_listening_status_detail">Inclure ce lecteur dans le compteur public des écoutes en cours sur aveu pendant la lecture de musique.</string>
 </resources>

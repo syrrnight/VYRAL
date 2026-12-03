@@ -1517,4 +1517,6 @@
   <string name="mini_player_size">Kích thước trình phát thu nhỏ</string>
   <string name="mini_player_size_subtitle">Tăng kích thước trình phát thu nhỏ.</string>
   <string name="size_percent">%1$d%%</string>
+    <string name="share_listening_status">Chia sẻ trạng thái nghe</string>
+    <string name="share_listening_status_detail">Tính trình phát này vào số người đang nghe công khai trên aveu khi phát nhạc.</string>
 </resources>
