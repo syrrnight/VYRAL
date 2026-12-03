@@ -478,7 +478,11 @@ impl App {
                 i.key_pressed(egui::Key::Escape),
                 ctrl(egui::Key::ArrowUp),
                 ctrl(egui::Key::ArrowDown),
-                i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::M, pressed: true, repeat: false, modifiers, .. } if modifiers.ctrl)),
+                i.events.iter().find_map(|event| match event {
+                    egui::Event::Key { key: egui::Key::M, pressed: true, repeat: false, modifiers, .. }
+                        if modifiers.ctrl => Some(modifiers.shift),
+                    _ => None,
+                }),
                 i.modifiers.command && i.key_pressed(egui::Key::F),
             )
         });
@@ -490,8 +494,10 @@ impl App {
             self.np_open = false;
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("focus-search"), true));
         }
-        if mini {
-            self.actions.push(Action::Mini(!self.mini.target()));
+        match mini {
+            Some(true) if !ctx.embed_viewports() => self.mini.popup_open = !self.mini.popup_open,
+            Some(false) => self.actions.push(Action::Mini(!self.mini.target())),
+            _ => {}
         }
         let (back, fwd, lyr, queue, full, esc) = if self.mini.busy() {
             (false, false, false, false, false, false)

@@ -963,20 +963,21 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     const RSTEP: f32 = 35.0;
     let right = full.right() - super::titlebar::right_gap(&ctx, full, 16.0);
     let avatar = Rect::from_center_size(pos2(right - 16.0, cy), Vec2::splat(32.0));
+    let popup_button = !ctx.embed_viewports();
     let lcd_c = full.center().x - full.width() * 0.011;
     let half_room = (lcd_c - (full.left() + 22.0 + 4.0 * STEP + 54.0))
         .min(avatar.left() - 12.0 - 2.0 * RSTEP - 54.0 - lcd_c);
     let lcd_w = (full.width() * 0.344).min(720.0).min(half_room * 2.0);
+    let extra = if popup_button && lcd_w < 160.0 { RSTEP } else { 0.0 };
+    let rightmost = RSTEP + extra;
     let (lcd_l, lcd_r) = if lcd_w >= 160.0 {
         (lcd_c - lcd_w / 2.0, lcd_c + lcd_w / 2.0)
     } else {
-        (
-            avatar.left() - 2.0 * RSTEP - 40.0,
-            avatar.left() - 2.0 * RSTEP - 40.0,
-        )
+        let fallback = avatar.left() - 2.0 * RSTEP - extra - 40.0;
+        (fallback, fallback)
     };
     let x0 = ((full.left() + lcd_l) / 2.0 - 20.0 - 2.0 * STEP).max(full.left() + 22.0);
-    let rc = ((lcd_r + right) / 2.0).min(avatar.left() - 12.0 - RSTEP);
+    let rc = ((lcd_r + right - extra) / 2.0).min(avatar.left() - 12.0 - rightmost);
     let surface = Rect::from_min_max(
         pos2(full.left() + 12.0, full.top() + 4.0),
         pos2(avatar.left() - 8.0, full.bottom() - 4.0),
@@ -1084,6 +1085,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     }
 
     account(app, ui, avatar);
+    if extra > 0.0 {
+        super::mini::popup_button(app, ui, pos2(rc + rightmost, cy));
+    }
     let queue_open = if app.np_open {
         app.np_tab == NpTab::UpNext
     } else {
@@ -1176,7 +1180,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     );
     const R: f32 = 4.0;
     let cover = Rect::from_min_size(lcd.min, Vec2::splat(lcd.height()));
-    let star_x = lcd.right() - 18.0;
+    let star_x = lcd.right() - 18.0 - if popup_button { 28.0 } else { 0.0 };
     let (text_l, text_r) = (cover.right() + 10.0, star_x - 16.0);
     let text_w = (text_r - text_l).max(20.0);
     let tcx = (text_l + text_r) / 2.0;
@@ -1268,6 +1272,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     }
     let at = |p: Pos2| (((p.x - sx0) / (sx1 - sx0)).clamp(0.0, 1.0) * total).max(0.0);
 
+    if popup_button {
+        super::mini::popup_button(app, ui, pos2(lcd.right() - 17.0, cy - 2.0));
+    }
     let track = track.map(|t| app.with_cover(&t));
     let Some(t) = &track else {
         let slot = if theme::light() {

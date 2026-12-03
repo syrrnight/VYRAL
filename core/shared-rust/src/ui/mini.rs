@@ -13,6 +13,8 @@ const MAX_W: f32 = 720.0;
 const PINNED_BY_DEFAULT: bool = true;
 const CLOSE: CloseButton = CloseButton::LikeFullWindow;
 const MARGIN: f32 = 16.0;
+const POPUP_SIZE: Vec2 = vec2(410.0, 150.0);
+const POPUP_PANEL_HEIGHT: f32 = 232.0;
 
 #[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq)]
@@ -146,9 +148,17 @@ pub enum Layout {
     Blank,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum PopupPanel {
+    Lyrics,
+    Queue,
+}
+
 pub struct Mini {
     on: bool,
     pub pinned: bool,
+    pub popup_open: bool,
+    popup_panel: Option<PopupPanel>,
     place: Option<Place>,
     full: Option<(Place, bool)>,
     was_maximized: bool,
@@ -165,6 +175,8 @@ impl Mini {
         Mini {
             on: false,
             pinned: get("mini_pinned").map_or(PINNED_BY_DEFAULT, |v| v == "1"),
+            popup_open: false,
+            popup_panel: None,
             place: get("mini_window")
                 .and_then(|v| serde_json::from_str(&v).ok())
                 .map(clamp_size),
@@ -463,6 +475,337 @@ impl Mini {
     }
 }
 
+pub fn popup(app: &mut App, ctx: &egui::Context, now: f64) {
+    if !app.mini.popup_open {
+        app.mini.popup_panel = None;
+        return;
+    }
+    if ctx.embed_viewports() {
+        return;
+    }
+    let mut builder = egui::ViewportBuilder::default()
+        .with_title("aveu Player")
+        .with_inner_size(POPUP_SIZE + vec2(0.0, popup_panel_height(app.mini.popup_panel)))
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_active(false)
+        .with_window_level(WindowLevel::AlwaysOnTop);
+    if let Some(area) = (SYSTEM.work_area)() {
+        let ppp = ctx.pixels_per_point();
+        let corner = (area.max - (POPUP_SIZE + Vec2::splat(MARGIN)) * ppp).max(area.min);
+        builder = builder.with_position(corner / ppp);
+    }
+    let id = egui::ViewportId::from_hash_of("player-popup");
+    ctx.show_viewport_immediate(id, builder, |ui, class| {
+        if class == egui::ViewportClass::EmbeddedWindow {
+            app.mini.popup_open = false;
+            return;
+        }
+        if ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape)) {
+            app.mini.popup_open = false;
+        } else {
+            ui.painter()
+                .rect_filled(ui.max_rect(), 0.0, super::shell::base_color(app));
+            popup_controls(app, ui, now);
+        }
+        if !app.mini.popup_open {
+            app.seek_drag = None;
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
+    });
+}
+
+fn popup_panel_height(panel: Option<PopupPanel>) -> f32 {
+    if panel.is_some() {
+        POPUP_PANEL_HEIGHT
+    } else {
+        0.0
+    }
+}
+
+fn popup_control(ui: &Ui, at: Pos2, title: &str) -> egui::Response {
+    let hit = Rect::from_center_size(at, Vec2::splat(30.0));
+    let response = named(
+        ui.interact(hit, ui.scope_id().with(title), Sense::click()),
+        title,
+    )
+    .on_hover_text(title)
+    .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(hit, 8.0, theme::glass(0.10));
+    }
+    response
+}
+
+fn popup_glyph(
+    ui: &Ui,
+    at: Pos2,
+    glyph: glyphs::Glyph,
+    title: &str,
+    color: Color32,
+) -> egui::Response {
+    let response = popup_control(ui, at, title);
+    glyphs::draw(ui, at, 19.0, glyph, color);
+    response
+}
+
+fn popup_controls(app: &mut App, ui: &mut Ui, now: f64) {
+    let ctx = ui.ctx().clone();
+    let panel = app.mini.popup_panel;
+    let bounds = ui.max_rect();
+    let player = Rect::from_min_size(bounds.min, vec2(bounds.width(), POPUP_SIZE.y));
+    let track = app.shown().or_else(|| app.current()).cloned();
+    let track = track.map(|track| app.with_cover(&track));
+    let has_track = track.is_some();
+    let top = Rect::from_min_size(player.min, vec2(player.width(), 74.0));
+    titlebar::drag_strip(ui, top, "player-popup");
+    ui.painter()
+        .rect_filled(top.shrink2(vec2(9.0, 7.0)), 10.0, theme::glass(0.05));
+
+    let cover = Rect::from_min_size(player.min + vec2(15.0, 13.0), Vec2::splat(51.0));
+    let title_at = pos2(cover.right() + 12.0, cover.top() + 3.0);
+    let text_w = (player.right() - title_at.x - 104.0).max(32.0);
+    if let Some(track) = &track {
+        paint_cover(ui, cover, &track.thumbs, theme::thumb_radius(), 1.0);
+        text_at(
+            ui,
+            title_at,
+            &track.title,
+            theme::semibold(15.0),
+            theme::text(),
+            text_w,
+        );
+        let mut subtitle = track.artist_line();
+        if let Some(album) = &track.album
+            && !album.name.is_empty()
+        {
+            subtitle.push_str(" · ");
+            subtitle.push_str(&album.name);
+        }
+        text_at(
+            ui,
+            title_at + vec2(0.0, 23.0),
+            &subtitle,
+            theme::regular(12.5),
+            theme::text_dim(),
+            text_w,
+        );
+    } else {
+        ui.painter()
+            .rect_filled(cover, theme::thumb_radius(), theme::glass(0.08));
+        icon_at(ui, cover.center(), icon::MUSIC, 20.0, theme::text_faint());
+        text_at(
+            ui,
+            title_at,
+            "Nothing playing",
+            theme::semibold(15.0),
+            theme::text(),
+            text_w,
+        );
+    }
+
+    let top_at = |offset| pos2(player.right() - offset, cover.top() + 12.0);
+    let close = popup_control(ui, top_at(26.0), "Close player pop-up");
+    icon_at(ui, close.rect.center(), icon::X, 15.0, theme::text_dim());
+    if close.clicked() {
+        app.mini.popup_open = false;
+    }
+    if popup_glyph(
+        ui,
+        top_at(58.0),
+        glyphs::MAXIMIZE_2,
+        "Open full player",
+        theme::text_dim(),
+    )
+    .clicked()
+    {
+        app.mini.popup_open = false;
+        app.show_window(&ctx);
+        app.mini.request(false);
+        app.actions.push(Action::OpenNowPlaying(true));
+    }
+    let minimize = popup_control(ui, top_at(90.0), "Minimize player pop-up");
+    let min = minimize.rect.center();
+    ui.painter().hline(
+        min.x - 5.0..=min.x + 5.0,
+        min.y + 3.0,
+        egui::Stroke::new(1.3, theme::text_dim()),
+    );
+    if minimize.clicked() {
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+    }
+
+    let timeline = Rect::from_min_max(
+        player.min + vec2(16.0, 77.0),
+        pos2(player.right() - 16.0, player.top() + 106.0),
+    );
+    seek_line(app, ui, timeline, track.as_ref(), true);
+    let at = |x| pos2(x, player.bottom() - 25.0);
+    let dim = theme::text_dim();
+    let vol = app.audio.volume();
+    let volume = popup_glyph(
+        ui,
+        at(player.left() + 33.0),
+        glyphs::VOLUME[glyphs::volume_step(vol)],
+        "Volume",
+        dim,
+    );
+    egui::Popup::menu(&volume).show(|ui| {
+        let slider = ui.allocate_exact_size(vec2(128.0, 27.0), Sense::hover()).0;
+        super::shell::volume_slider(app, ui, slider, "popup-volume-slider");
+    });
+    if volume.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            app.audio.set_volume((vol + scroll / 600.0).clamp(0.0, 1.0));
+        }
+    }
+    if let Some(track) = &track {
+        let options = popup_control(ui, at(player.left() + 68.0), "Song options");
+        icon_at(
+            ui,
+            options.rect.center(),
+            icon::ELLIPSIS_VERTICAL,
+            18.0,
+            dim,
+        );
+        egui::Popup::menu(&options).show(|ui| {
+            let mut actions = Vec::new();
+            egui::ScrollArea::vertical()
+                .max_height(112.0)
+                .show(ui, |ui| {
+                    widgets::song_menu(
+                        ui,
+                        track,
+                        app.liked.contains(&track.id),
+                        None,
+                        None,
+                        &mut actions,
+                    );
+                });
+            for action in actions {
+                match action {
+                    Action::ViewQueue => app.mini.popup_panel = Some(PopupPanel::Queue),
+                    Action::AddToPlaylist(_) => {
+                        app.show_window(&ctx);
+                        app.mini.request(false);
+                        app.actions.push(action);
+                    }
+                    action => app.actions.push(action),
+                }
+            }
+        });
+    }
+    let center = player.center().x;
+    if popup_glyph(ui, at(center - 38.0), glyphs::PREVIOUS, "Previous", dim).clicked() && has_track
+    {
+        app.prev();
+    }
+    let playing = app.playing();
+    let play_at = at(center);
+    ui.painter()
+        .circle_filled(play_at, 17.0, theme::glass(0.08));
+    if popup_glyph(
+        ui,
+        play_at,
+        if playing { glyphs::PAUSE } else { glyphs::PLAY },
+        if playing { "Pause" } else { "Play" },
+        theme::text(),
+    )
+    .clicked()
+        && has_track
+    {
+        app.toggle();
+    }
+    if popup_glyph(ui, at(center + 38.0), glyphs::NEXT, "Next", dim).clicked() && has_track {
+        app.next();
+    }
+    for (target, offset, glyph, title) in [
+        (PopupPanel::Lyrics, 70.0, glyphs::LYRICS, "Lyrics"),
+        (PopupPanel::Queue, 34.0, glyphs::QUEUE, "Up next"),
+    ] {
+        let selected = panel == Some(target);
+        let color = if selected { app.accent_color() } else { dim };
+        if popup_glyph(ui, at(player.right() - offset), glyph, title, color).clicked() {
+            app.mini.popup_panel = (!selected).then_some(target);
+        }
+    }
+
+    if let Some(panel) = panel
+        && bounds.bottom() > player.bottom() + 24.0
+    {
+        let body = Rect::from_min_max(
+            pos2(bounds.left() + 14.0, player.bottom() + 5.0),
+            bounds.max - vec2(14.0, 10.0),
+        );
+        ui.painter().hline(
+            body.x_range(),
+            player.bottom(),
+            egui::Stroke::new(1.0, theme::glass(0.12)),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            ui.set_clip_rect(body);
+            match panel {
+                PopupPanel::Lyrics if has_track && !app.offline_only => {
+                    super::nowplaying::lyrics_panel(app, ui, body, now, true)
+                }
+                PopupPanel::Lyrics if has_track => {
+                    ui.label("Lyrics are unavailable offline.");
+                }
+                PopupPanel::Lyrics => {
+                    ui.label("Nothing playing");
+                }
+                PopupPanel::Queue => super::shell::queue_list(app, ui, "player-popup"),
+            }
+        });
+    }
+    let next_height = popup_panel_height(app.mini.popup_panel);
+    if next_height != popup_panel_height(panel) {
+        if let Some(rect) = ctx.input(|i| i.viewport().outer_rect)
+            && let Some(work_area) = (SYSTEM.work_area)()
+        {
+            let ppp = ctx.pixels_per_point();
+            let y = (rect.bottom() - POPUP_SIZE.y - next_height).max(work_area.top() / ppp);
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(rect.left(), y)));
+        }
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+}
+
+pub fn popup_button(app: &mut App, ui: &mut Ui, center: Pos2) {
+    let open = app.mini.popup_open;
+    let name = if open {
+        "Close player pop-up (Ctrl+Shift+M)"
+    } else {
+        "Open player pop-up (Ctrl+Shift+M)"
+    };
+    let r = Rect::from_center_size(center, Vec2::splat(30.0));
+    let response = ui.interact(r, ui.scope_id().with("player-popup"), Sense::click());
+    let response = named(response, name)
+        .on_hover_text(name)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hover = theme::anim_bool(ui.ctx(), response.id.with("h"), response.hovered(), 0.15);
+    let tint = if open {
+        app.accent_color()
+    } else {
+        theme::lerp_color(theme::text_dim(), theme::text(), hover)
+    };
+    let window = Rect::from_center_size(center, vec2(17.0, 13.0));
+    ui.painter().rect_stroke(
+        window,
+        2.0,
+        egui::Stroke::new(1.3, tint),
+        egui::StrokeKind::Inside,
+    );
+    let inset = Rect::from_min_size(window.max - vec2(8.5, 6.5), vec2(6.0, 4.0));
+    ui.painter().rect_filled(inset, 1.0, tint);
+    if response.clicked() {
+        app.mini.popup_open = !open;
+        ui.ctx().request_repaint();
+    }
+}
+
 pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
     let ctx = ui.ctx().clone();
     let r = ctx.content_rect();
@@ -616,14 +959,7 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
             CloseButton::Expand => app.actions.push(Action::Mini(false)),
         }
     }
-    if top_btn(
-        ui,
-        icon::MAXIMIZE_2,
-        "full",
-        "Full window (Ctrl+M)",
-        false,
-        false,
-    ) {
+    if top_btn(ui, icon::MAXIMIZE_2, "full", "Full window (Ctrl+M)", false, false) {
         app.actions.push(Action::Mini(false));
     }
     let pinned = app.mini.pinned;
@@ -631,11 +967,7 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
         ui,
         if pinned { icon::PIN } else { icon::PIN_OFF },
         "pin",
-        if pinned {
-            "Stop keeping on top"
-        } else {
-            "Keep on top"
-        },
+        if pinned { "Stop keeping on top" } else { "Keep on top" },
         false,
         pinned,
     ) {
@@ -643,12 +975,16 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
     }
 
     let cy = art.bottom() - 17.0;
-    let cx = (x0 + x1) / 2.0;
+    let show_popup_button = !ctx.embed_viewports();
+    let left_steps = if show_popup_button { 3.0 } else { 2.0 };
+    let step = ((x1 - x0 - 34.0) / (left_steps + 2.0)).min(44.0);
+    let cx = (x0 + x1 + (left_steps - 2.0) * step) / 2.0;
+    let left = cx - left_steps * step;
     let enabled = track.is_some();
     let vol = app.audio.volume();
-    let vpos = pos2(cx + 88.0, cy);
+    let vpos = pos2(cx + 2.0 * step, cy);
     let vhit = Rect::from_center_size(vpos, Vec2::splat(32.0));
-    let slider = Rect::from_min_max(pos2(cx - 88.0, cy - 10.0), pos2(cx + 58.0, cy + 10.0));
+    let slider = Rect::from_min_max(pos2(left, cy - 10.0), pos2(vpos.x - 30.0, cy + 10.0));
     let open_id = ui.scope_id().with("mini-vol-open");
     let was_open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
     let hover = |r: Rect| {
@@ -686,7 +1022,7 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
         };
         if small(
             ui,
-            pos2(cx - 44.0, cy),
+            pos2(cx - step, cy),
             "prev",
             glyphs::PREVIOUS,
             "Previous",
@@ -694,7 +1030,7 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
         {
             app.prev();
         }
-        if small(ui, pos2(cx + 44.0, cy), "next", glyphs::NEXT, "Next") && enabled {
+        if small(ui, pos2(cx + step, cy), "next", glyphs::NEXT, "Next") && enabled {
             app.next();
         }
         let playing = app.playing();
@@ -744,7 +1080,7 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
                 app.playing_track().cloned().unwrap_or_else(|| t.clone())
             };
             let liked = app.liked.contains(&t.id);
-            let lpos = pos2(cx - 88.0, cy);
+            let lpos = pos2(left, cy);
             let lresp = ui.interact(
                 Rect::from_center_size(lpos, Vec2::splat(32.0)),
                 ui.scope_id().with("mini-like"),
@@ -779,6 +1115,9 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
             if lresp.clicked() {
                 app.actions.push(Action::Like(t.clone(), !liked));
             }
+        }
+        if show_popup_button {
+            popup_button(app, ui, pos2(left + step, cy));
         }
     } else {
         let track_r = Rect::from_center_size(slider.center(), vec2(slider.width(), 4.0));
@@ -836,10 +1175,16 @@ pub fn strip(app: &mut App, ui: &mut Ui, now: f64) {
         }
     }
 
-    seek_line(app, ui, r, track.as_ref());
+    seek_line(app, ui, r, track.as_ref(), false);
 }
 
-fn seek_line(app: &mut App, ui: &mut Ui, r: Rect, track: Option<&crate::model::Track>) {
+fn seek_line(
+    app: &mut App,
+    ui: &mut Ui,
+    r: Rect,
+    track: Option<&crate::model::Track>,
+    show_times: bool,
+) {
     let status = app.audio.status.clone();
     let hold = app.mix_hold().map(|h| (h.total, app.mix_hold_pos(h)));
     let total = match &hold {
@@ -857,8 +1202,36 @@ fn seek_line(app: &mut App, ui: &mut Ui, r: Rect, track: Option<&crate::model::T
     };
     let held = hold.is_some();
     let pos = app.seek_drag.unwrap_or(smooth).min(total.max(0.0));
-    let (l, rr) = (r.left(), r.right());
-    let hit = Rect::from_min_max(pos2(l, r.bottom() - 10.0), pos2(rr, r.bottom()));
+    let inset = if show_times { 48.0 } else { 0.0 };
+    let (l, rr) = (r.left() + inset, r.right() - inset);
+    let cy = if show_times {
+        r.center().y
+    } else {
+        r.bottom() - 2.0
+    };
+    if show_times {
+        let font = theme::regular(12.0);
+        ui.painter().text(
+            r.left_center(),
+            egui::Align2::LEFT_CENTER,
+            fmt_time(pos as u32),
+            font.clone(),
+            theme::text_dim(),
+        );
+        let remaining = format!("-{}", fmt_time((total - pos).max(0.0) as u32));
+        ui.painter().text(
+            r.right_center(),
+            egui::Align2::RIGHT_CENTER,
+            remaining,
+            font,
+            theme::text_dim(),
+        );
+    }
+    let hit = if show_times {
+        Rect::from_min_max(pos2(l, cy - 8.0), pos2(rr, cy + 8.0))
+    } else {
+        Rect::from_min_max(pos2(l, r.bottom() - 10.0), pos2(rr, r.bottom()))
+    };
     let resp = ui.interact(
         hit,
         ui.scope_id().with("mini-seek"),
@@ -881,7 +1254,12 @@ fn seek_line(app: &mut App, ui: &mut Ui, r: Rect, track: Option<&crate::model::T
         0.15,
     );
     let thick = 4.0 + 2.0 * h;
-    let line = Rect::from_min_max(pos2(l, r.bottom() - thick), pos2(rr, r.bottom()));
+    let bottom = if show_times {
+        cy + thick / 2.0
+    } else {
+        r.bottom()
+    };
+    let line = Rect::from_min_max(pos2(l, bottom - thick), pos2(rr, bottom));
     ui.painter().rect_filled(line, 0.0, theme::glass(0.2));
     let frac = if total > 0.0 { pos / total } else { 0.0 };
     ui.painter().rect_filled(

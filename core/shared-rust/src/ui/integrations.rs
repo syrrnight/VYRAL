@@ -280,9 +280,10 @@ impl App {
             log::info!("bringing the window back from the tray");
         }
         self.show_asserts = SHOW_ASSERTS;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        let main = egui::ViewportId::ROOT;
+        ctx.send_viewport_cmd_to(main, egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd_to(main, egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(main, egui::ViewportCommand::Focus);
     }
 
     pub(super) fn fetch_media_cover(&self, video_id: String, url: String) {
