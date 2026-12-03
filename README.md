@@ -14,7 +14,6 @@ Android · Android TV · Windows · macOS · Linux · Web
 [![Latest stable release](https://img.shields.io/github/v/release/syrrnight/aveu?style=for-the-badge&label=stable&labelColor=0d1117)](https://github.com/syrrnight/aveu/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/syrrnight/aveu/total?style=for-the-badge&labelColor=0d1117)](https://github.com/syrrnight/aveu/releases)
 [![GPL v3](https://img.shields.io/badge/license-GPL--3.0-30363d?style=for-the-badge&labelColor=0d1117)](LICENSE)
-[![Listen Together listeners](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Faveu.syrrnight.workers.dev%2Fapi%2Fstats&query=%24.connectedListeners&style=for-the-badge&label=party%20listeners&labelColor=0d1117)](https://aveu.syrrnight.workers.dev/api/stats)
 
 [**Download**](#download) · [**Features**](#features) · [**Build from source**](#build-from-source) · [**Contribute**](#contributing) · [**Website**](https://aveu-syrrnight.syrrnight.workers.dev/)
 
