@@ -483,6 +483,7 @@ data class ShelfItem(
     val isVideo: Boolean = false,
     /** Local file URI when this card is from device storage rather than a catalogue. */
     val localUri: String? = null,
+    val albumId: String? = null,
 )
 
 /**
@@ -560,8 +561,22 @@ fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
 
 fun List<HomeShelf>.withoutDuplicateSongs(): List<HomeShelf> {
     val seen = hashSetOf<String>()
+    val albums = hashSetOf<String>()
+    val covers = hashSetOf<String>()
     return mapNotNull { shelf ->
-        val items = shelf.items.filter { item -> item.videoId?.let(seen::add) != false }
+        val items = shelf.items.filter { item ->
+            val song = item.videoId ?: return@filter true
+            if (!seen.add(song)) return@filter false
+            if (item.isVideo) return@filter true
+            val album = item.albumId
+            val cover = item.thumbnailUrl?.substringBefore('=')?.takeIf {
+                "googleusercontent.com/" in it || "ggpht.com/" in it
+            }
+            if (album?.let(albums::contains) == true || cover?.let(covers::contains) == true) return@filter false
+            album?.let(albums::add)
+            cover?.let(covers::add)
+            true
+        }
         shelf.copy(items = items).takeIf { items.isNotEmpty() }
     }
 }

@@ -1,7 +1,11 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::model::{Link, Thumb, Track};
 
 use crate::stream::Format;
 
@@ -41,6 +45,10 @@ impl Info {
         self.lossless() && (self.sample_rate.is_some_and(|r| r > 48_000) || self.bit_depth.is_some_and(|b| b > 16))
     }
 
+    pub fn playback_rank(&self) -> (bool, bool, bool, Option<u32>, Option<u32>) {
+        (self.atmos, self.lossless(), self.hires(), self.bit_depth, self.sample_rate)
+    }
+
     pub fn badge(&self) -> &'static str {
         if self.atmos {
             "Dolby Atmos"
@@ -67,6 +75,7 @@ pub struct Stream {
 
 pub struct Client {
     base: String,
+    key: String,
     manifest: tokio::sync::Mutex<Option<Manifest>>,
     searches: tokio::sync::Mutex<HashMap<String, Vec<Candidate>>>,
 }
@@ -82,6 +91,8 @@ struct Candidate {
     id: String,
     title: String,
     artist: String,
+    album: Option<String>,
+    artwork: Option<String>,
     duration: Option<u32>,
     quality: String,
     format: String,
@@ -96,14 +107,53 @@ impl Client {
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none_or(str::is_empty) {
             return None;
         }
-        Some(Self { base, manifest: Default::default(), searches: Default::default() })
+        let key = format!("{:x}", Sha256::digest(base.as_bytes()));
+        Some(Self { base, key, manifest: Default::default(), searches: Default::default() })
     }
 
     pub fn host(&self) -> String {
         host_of(&self.base)
     }
 
-    pub async fn find(&self, http: &reqwest::Client, track: &crate::model::Track, atmos: bool) -> anyhow::Result<Option<Stream>> {
+    pub async fn search_tracks(&self, http: &reqwest::Client, query: &str) -> anyhow::Result<Vec<Track>> {
+        let manifest = self.manifest(http).await?;
+        Ok(self.search(http, &manifest, query, false).await?.into_iter().take(20).map(|row| Track {
+            id: format!("addon:{}:{}", self.key, URL_SAFE_NO_PAD.encode(row.id)),
+            title: row.title,
+            artists: (!row.artist.is_empty()).then(|| Link { name: row.artist, id: None }).into_iter().collect(),
+            album: row.album.map(|name| Link { name, id: None }),
+            duration: row.duration,
+            thumbs: row.artwork.map(|url| Thumb { url, width: 0, height: 0 }).into_iter().collect(),
+            track_nr: None,
+            plays: None,
+            music_video: false,
+            youtube_video: false,
+        }).collect())
+    }
+
+    pub fn owns(&self, id: &str) -> bool {
+        id.strip_prefix("addon:").and_then(|id| id.split_once(':')).is_some_and(|(key, _)| key == self.key)
+    }
+
+    pub async fn find(
+        &self, http: &reqwest::Client, track: &Track, atmos: bool, prefer_best: bool,
+        accept: impl Fn(&Stream) -> bool,
+    ) -> anyhow::Result<Option<Stream>> {
+        if track.id.starts_with("addon:") {
+            if !self.owns(&track.id) {
+                return Ok(None);
+            }
+            let encoded = track.id.rsplit_once(':').unwrap().1;
+            let id = String::from_utf8(URL_SAFE_NO_PAD.decode(encoded)?)?;
+            let cached = self.searches.lock().await.values().flatten().find(|row| row.id == id).cloned();
+            let row = cached.unwrap_or_else(|| Candidate {
+                id, title: track.title.clone(), artist: track.artist_line(),
+                album: None, artwork: None, duration: track.duration, quality: String::new(),
+                format: String::new(), atmos: false, stream_url: None,
+            });
+            let manifest = self.manifest(http).await?;
+            return Ok(self.stream(http, &manifest, &row, atmos).await?.filter(accept));
+        }
         let manifest = self.manifest(http).await?;
         let artist = track.artists.first().map(|a| a.name.clone()).unwrap_or_else(|| track.artist_line());
         let title = track.title.clone();
@@ -126,16 +176,27 @@ impl Client {
                     Err(e) => { last_err = Some(e); continue; }
                 };
                 let ranked = rank(candidates, &title, &artist, track.duration, prefer_atmos);
+                let mut best: Option<Stream> = None;
                 for candidate in ranked.into_iter().filter(|c| tried.insert(c.id.clone())).take(STREAM_TRIES) {
                     let stream_atmos = prefer_atmos && candidate.atmos;
                     match self.stream(http, &manifest, &candidate, stream_atmos).await {
-                        Ok(Some(s)) => return Ok(Some(s)),
-                        Ok(None) => {}
+                        Ok(Some(s)) if accept(&s) => {
+                            if !prefer_best || (atmos && s.info.atmos) || s.info.hires() {
+                                return Ok(Some(s));
+                            }
+                            if best.as_ref().is_none_or(|held| s.info.playback_rank() > held.info.playback_rank()) {
+                                best = Some(s);
+                            }
+                        }
+                        Ok(_) => {}
                         Err(e) => {
                             log::info!("hi-res: \"{}\" candidate {} skipped: {e:#}", track.title, candidate.id);
                             last_err = Some(e);
                         }
                     }
+                }
+                if best.is_some() {
+                    return Ok(best);
                 }
             }
         }
@@ -336,7 +397,8 @@ fn match_tier(options: &[String]) -> String {
 }
 
 fn candidate(v: &Value) -> Option<Candidate> {
-    let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+    let field = |name| v.get(name).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let id = field("id").unwrap_or("");
     let title = v.get("title").and_then(Value::as_str).unwrap_or("").trim();
     if id.is_empty() || title.is_empty() {
         return None;
@@ -345,6 +407,9 @@ fn candidate(v: &Value) -> Option<Candidate> {
         id: id.to_owned(),
         title: title.to_owned(),
         artist: v.get("artist").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
+        album: field("album").or_else(|| field("albumTitle")).map(str::to_owned),
+        artwork: field("artwork").or_else(|| field("artworkUrl")).or_else(|| field("thumbnailUrl"))
+            .filter(|url| playable_url(url)).map(str::to_owned),
         duration: seconds(v.get("duration").unwrap_or(&Value::Null)),
         quality: v.get("audioQuality").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
         format: v.get("format").and_then(Value::as_str).unwrap_or("").trim().to_owned(),

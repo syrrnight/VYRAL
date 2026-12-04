@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import app.aveu.night.data.canvas.AppleArtistArt
 import app.aveu.night.data.canvas.AppleArtistArtRepository
+import app.aveu.night.data.canvas.ArtistSignature
+import app.aveu.night.data.canvas.ArtistSignatureRepository
 import app.aveu.night.data.canvas.appleCatalogue
 import app.aveu.night.data.model.BrowseType
 import app.aveu.night.data.model.DetailPage
@@ -57,6 +60,7 @@ import app.aveu.night.data.model.ShelfItem
 import app.aveu.night.data.model.Song
 import app.aveu.night.data.model.UiState
 import app.aveu.night.data.model.artworkAt
+import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.ui.tv.components.ProvideTvComfortScrolling
 import app.aveu.night.ui.tv.components.TvActivityIndicator
 import app.aveu.night.ui.tv.components.TvArtwork
@@ -106,6 +110,15 @@ internal fun TvArtistContent(
     val songs = (page?.songs as? UiState.Success)?.data.orEmpty()
     val sections = page?.sections.orEmpty()
     val topRelease = remember(sections) { sections.topRelease() }
+    val signatureEnabled by AppSettings.signatureApiEnabled.collectAsState()
+    val signatureUrl by AppSettings.signatureApiUrl.collectAsState()
+    val offlineOnly by AppSettings.offlineOnlyMode.collectAsState()
+    val artistName = page?.title ?: title
+    val signatureBase = ArtistSignatureRepository.effectiveBaseUrl(signatureEnabled && !offlineOnly, signatureUrl)
+    var signature by remember(artistName, signatureBase) { mutableStateOf<ArtistSignature?>(null) }
+    LaunchedEffect(artistName, signatureBase) {
+        signature = ArtistSignatureRepository.signatureFor(artistName, signatureBase)
+    }
 
     // Apple Music's photo and title logo for this artist, found by name, as the
     // phone does. YouTube's own picture stands in until — and unless — it lands.
@@ -135,9 +148,10 @@ internal fun TvArtistContent(
             ) {
                 item(key = "hero", contentType = "hero") {
                     TvArtistHero(
-                        name = page?.title ?: title,
+                        name = artistName,
                         heroUrl = appleArt?.heroUrl ?: (page?.thumbnailUrl ?: artworkUrl).artworkAt(1280),
                         appleArt = appleArt,
+                        signature = signature,
                         stats = listOfNotNull(page?.monthlyListenerCount, page?.subscriberCountText).joinToString(" · "),
                         height = heroHeight,
                         canPlay = songs.isNotEmpty(),
@@ -262,6 +276,7 @@ private fun TvArtistHero(
     name: String,
     heroUrl: String?,
     appleArt: AppleArtistArt?,
+    signature: ArtistSignature?,
     stats: String,
     height: androidx.compose.ui.unit.Dp,
     canPlay: Boolean,
@@ -322,6 +337,15 @@ private fun TvArtistHero(
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (signature != null && !logoShown) {
+                AsyncImage(
+                    model = signature.imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White),
+                    modifier = Modifier.height(31.dp).aspectRatio(signature.aspect.coerceIn(0.4f, 6f)),
                 )
             }
             if (stats.isNotBlank()) {

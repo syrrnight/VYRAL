@@ -120,11 +120,11 @@ enum class DownloadQuality(
     val keepsLossless: Boolean,
 ) {
     STANDARD(128, "Standard", "~128 kbps Opus · fits more on the device", "~4 MB", false),
-    HIGH(Int.MAX_VALUE, "High", "Best audio on offer; source quality first", "~8 MB", false),
+    HIGH(Int.MAX_VALUE, "High", "Best available lossy audio", "~8 MB", false),
     LOSSLESS(
         Int.MAX_VALUE,
         "Lossless",
-        "Bit-exact if a source has it, best Opus if not",
+        "Only download when a source has lossless audio",
         "~35 MB",
         true,
     ),
@@ -459,6 +459,7 @@ object AppSettings {
     val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
     val navigationBarScale = MutableStateFlow(1.2f)
+    val navigationTextScale = MutableStateFlow(1f)
     val miniPlayerScale = MutableStateFlow(1f)
     val showListScrollbar = MutableStateFlow(false)
 
@@ -1114,6 +1115,7 @@ object AppSettings {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
         navigationBarScale.value = prefs.getFloat(KEY_NAVIGATION_BAR_SCALE, 1.2f).coerceIn(1f, 1.4f)
+        navigationTextScale.value = prefs.getFloat(KEY_NAVIGATION_TEXT_SCALE, 1f).coerceIn(.8f, 1.4f)
         miniPlayerScale.value = prefs.getFloat(KEY_MINI_PLAYER_SCALE, 1f).coerceIn(1f, 1.4f)
         showListScrollbar.value = prefs.getBoolean(KEY_LIST_SCROLLBAR, false)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
@@ -1587,6 +1589,12 @@ object AppSettings {
         val scale = value.coerceIn(1f, 1.4f)
         navigationBarScale.value = scale
         prefs.edit().putFloat(KEY_NAVIGATION_BAR_SCALE, scale).apply()
+    }
+
+    fun setNavigationTextScale(value: Float) {
+        val scale = value.coerceIn(.8f, 1.4f)
+        navigationTextScale.value = scale
+        prefs.edit().putFloat(KEY_NAVIGATION_TEXT_SCALE, scale).apply()
     }
 
     fun setMiniPlayerScale(value: Float) {
@@ -2542,6 +2550,7 @@ object AppSettings {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_NAVIGATION_BAR_SCALE = "navigation_bar_scale"
+    private const val KEY_NAVIGATION_TEXT_SCALE = "navigation_text_scale"
     private const val KEY_MINI_PLAYER_SCALE = "mini_player_scale"
     private const val KEY_LIST_SCROLLBAR = "show_list_scrollbar"
     private const val KEY_AUTOPLAY = "autoplay"

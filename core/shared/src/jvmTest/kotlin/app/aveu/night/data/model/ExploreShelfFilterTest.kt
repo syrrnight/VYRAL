@@ -25,6 +25,20 @@ class ExploreShelfFilterTest {
     }
 
     @Test
+    fun differentSongsFromTheSameAlbumAreExcludedAcrossShelves() {
+        val lead = ShelfItem("Lead single", "Artist", "https://lh3.googleusercontent.com/cover=w120", "lead", null, albumId = "MPRE-album")
+        val albumTrack = ShelfItem("Album track", "Artist", null, "track", null, albumId = "MPRE-album")
+        val coverMatch = ShelfItem("Another album track", "Artist", "https://lh3.googleusercontent.com/cover=w300", "cover", null)
+        val otherAlbum = ShelfItem("Different album", "Artist", null, "other", null, albumId = "MPRE-other")
+        val video = lead.copy(videoId = "video", isVideo = true)
+        val result = listOf(HomeShelf("Fresh", listOf(lead)), HomeShelf("Popular", listOf(albumTrack, coverMatch, otherAlbum, video)))
+            .withoutDuplicateSongs()
+
+        assertEquals(listOf(lead), result[0].items)
+        assertEquals(listOf(otherAlbum, video), result[1].items)
+    }
+
+    @Test
     fun aiMusicDetectionUsesLabelsAndKnownAiArtists() {
         assertTrue(AiMusicFilter.isGenerated("AI-generated song"))
         assertTrue(AiMusicFilter.isGenerated("Synthetic vocals"))

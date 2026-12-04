@@ -134,7 +134,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import app.aveu.night.AppIcon
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -164,7 +163,6 @@ import app.aveu.night.data.scrobbling.LastFM
 import app.aveu.night.data.listentogether.ListenTogether
 import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.stats.LiveListening
-import app.aveu.night.data.settings.PendingLibraryChanges
 import app.aveu.night.data.settings.OutputPcmMode
 import app.aveu.night.data.settings.BitPerfectMode
 import app.aveu.night.playback.AudioOutputStatus
@@ -278,6 +276,7 @@ fun SettingsScreen(
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
+    val navigationTextScale by AppSettings.navigationTextScale.collectAsStateWithLifecycle()
     val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
     val showListScrollbar by AppSettings.showListScrollbar.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
@@ -350,9 +349,7 @@ fun SettingsScreen(
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
-    val localOnlyMode by AppSettings.localOnlyMode.collectAsStateWithLifecycle()
     val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsStateWithLifecycle()
-    val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsStateWithLifecycle()
 
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
@@ -1153,6 +1150,19 @@ fun SettingsScreen(
                     subtitle = stringResource(R.string.navigation_bar_size_subtitle),
                 )
             }
+            val navigationTextSizeTitle = stringResource(R.string.navigation_text_size)
+            row(navigationTextSizeTitle, "navigation", "text", "labels", "font size") {
+                SliderRow(
+                    icon = SfIcons.Apps,
+                    title = navigationTextSizeTitle,
+                    value = stringResource(R.string.size_percent, (navigationTextScale * 100).roundToInt()),
+                    sliderValue = navigationTextScale,
+                    onSliderValue = AppSettings::setNavigationTextScale,
+                    valueRange = .8f..1.4f,
+                    steps = 5,
+                    subtitle = stringResource(R.string.navigation_text_size_subtitle),
+                )
+            }
             val miniPlayerSizeTitle = stringResource(R.string.mini_player_size)
             row(miniPlayerSizeTitle, "mini player", "mini-player", "playback bar", "size") {
                 SliderRow(
@@ -1679,43 +1689,6 @@ fun SettingsScreen(
 
 
         if (shows(SettingsCategory.YOUR_DATA)) SearchableSettingsGroup(search, header = stringResource(R.string.your_data)) {
-            val localOnlyTitle = stringResource(R.string.local_only_mode)
-            row(localOnlyTitle, "local", "offline", "likes", "saved", "follow", "sync") {
-                val pendingCount = pendingLibraryChanges.size
-                SettingsRow(
-                    icon = SfIcons.CloudOff,
-                    title = localOnlyTitle,
-                    subtitle = buildString {
-                        append(stringResource(R.string.local_only_mode_subtitle))
-                        if (pendingCount > 0) {
-                            append(" · ")
-                            append(pluralStringResource(R.plurals.local_only_pending_count, pendingCount, pendingCount))
-                        }
-                    },
-                    trailing = {
-                        IosSwitch(
-                            checked = localOnlyMode,
-                            onCheckedChange = AppSettings::setLocalOnlyMode,
-                        )
-                    },
-                    onClick = { AppSettings.setLocalOnlyMode(!localOnlyMode) },
-                )
-            }
-            val offlineOnlyTitle = stringResource(R.string.offline_only_mode)
-            row(offlineOnlyTitle, "offline", "downloaded", "network", "sync") {
-                SettingsRow(
-                    icon = SfIcons.CloudOff,
-                    title = offlineOnlyTitle,
-                    subtitle = stringResource(R.string.offline_only_mode_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = offlineOnlyMode,
-                            onCheckedChange = AppSettings::setOfflineOnlyMode,
-                        )
-                    },
-                    onClick = { AppSettings.setOfflineOnlyMode(!offlineOnlyMode) },
-                )
-            }
             val replayTitle = stringResource(R.string.replay)
             row(replayTitle, "stats", "history", "wrapped") {
                 SettingsRow(
@@ -1771,6 +1744,16 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val offlineOnlyTitle = stringResource(R.string.offline_only_mode)
+            row(offlineOnlyTitle, "offline", "downloaded", "network", "sync") {
+                SettingsRow(
+                    icon = SfIcons.CloudOff,
+                    title = offlineOnlyTitle,
+                    subtitle = stringResource(R.string.offline_only_mode_subtitle),
+                    trailing = { IosSwitch(checked = offlineOnlyMode, onCheckedChange = AppSettings::setOfflineOnlyMode) },
+                    onClick = { AppSettings.setOfflineOnlyMode(!offlineOnlyMode) },
+                )
+            }
             val downloadListenedTitle = stringResource(R.string.download_listened_songs)
             row(downloadListenedTitle, "listening history", "automatic downloads", "offline") {
                 SettingsRow(

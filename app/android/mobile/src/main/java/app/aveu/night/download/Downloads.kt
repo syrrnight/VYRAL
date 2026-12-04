@@ -1247,7 +1247,7 @@ object Downloads {
         // Asked on every rung, not just Lossless: High keeps an addon's FLAC
         // when nothing lossy beats YouTube (see [SourceResolver.forDownload]),
         // and a FLAC already on disk is the song whatever the setting.
-        LOSSLESS_EXTENSIONS.firstNotNullOfOrNull { extension ->
+        LOSSLESS_EXTENSIONS.takeIf { quality.keepsLossless }?.firstNotNullOfOrNull { extension ->
             DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))
         }?.takeIf { uri -> isOwnedDownload(song.videoId, uri.toString(), _saved.value) }?.let { uri ->
             return@withContext Prepared(song.videoId, track, route = null, alreadyAt = uri)
@@ -1256,7 +1256,7 @@ object Downloads {
         // Asked for from the Cached songs folder: the copy already on disk is
         // the answer, if it is whole. See [fromCache].
         if (fromCache.remove(song.videoId)) {
-            AudioCache.completeCopyOf(song.videoId)?.let(::cachedRoute)?.let { route ->
+            AudioCache.completeCopyOf(song.videoId)?.let { cachedRouteFor(it, track, quality) }?.let { route ->
                 Log.d(TAG, "downloading ${song.videoId} from the song cache as .${route.extension}")
                 return@withContext Prepared(song.videoId, track, route = route, alreadyAt = null)
             }
@@ -1271,7 +1271,7 @@ object Downloads {
         } catch (e: Exception) {
             // No connection, or nothing would resolve. A complete copy in the
             // song cache is still the song, and better saved than refused.
-            AudioCache.completeCopyOf(song.videoId)?.let(::cachedRoute)
+            AudioCache.completeCopyOf(song.videoId)?.let { cachedRouteFor(it, track, quality) }
                 ?.also { Log.w(TAG, "${song.videoId} could not be fetched (${e.message}); saving the cached copy") }
                 ?: throw e
         }
@@ -1510,6 +1510,7 @@ object Downloads {
         fromSources(track, quality)?.let { kept ->
             sourceRoute(context, track, kept)?.let { return it }
         }
+        if (quality.keepsLossless) error("No enabled source has a lossless download for this song.")
         if (row != null) {
             val name = SourceRegistry.config(row.first)?.displayName ?: "its source"
             error("Couldn't download this song from $name — check that it's still connected")
@@ -1617,6 +1618,21 @@ object Downloads {
         )
     }
 
+    private fun cachedRouteFor(copy: AudioCache.CompleteCopy, track: Song, quality: DownloadQuality): Route? {
+        val lossless = copy.extension in LOSSLESS_EXTENSIONS
+        if (lossless != quality.keepsLossless || copy.extension == "m4a") return null
+        if (quality.maxKbps != Int.MAX_VALUE) {
+            val rate = estimatedKbps(copy.length, TrackMatcher.targetOf(track).durationSec) ?: return null
+            if (rate > quality.maxKbps) return null
+        }
+        return cachedRoute(copy)
+    }
+
+    private fun DownloadQuality.accepts(format: StreamFormat): Boolean =
+        if (keepsLossless) format.isLossless == true
+        else format.isLossless == false &&
+            (maxKbps == Int.MAX_VALUE || (format.kbps ?: Int.MAX_VALUE) <= maxKbps)
+
     /**
      * The stream to keep for [track] from a configured source, with how to file
      * it — or null, which is not a failure, just YouTube's turn.
@@ -1658,6 +1674,7 @@ object Downloads {
                     SourceResolver.requestForDownload(quality),
                     keep = { candidate ->
                         keepable(candidate, target.durationSec)
+                            ?.takeIf { quality.accepts(it.stream.format) }
                             ?.also { probes[it.stream.url] = it.probe }
                             ?.stream
                     },
@@ -1700,6 +1717,7 @@ object Downloads {
             return null
         }
         return keepable(stream, TrackMatcher.targetOf(track).durationSec)
+            ?.takeIf { quality.accepts(it.stream.format) }
     }
 
     /**

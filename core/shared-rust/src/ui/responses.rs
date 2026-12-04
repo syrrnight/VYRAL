@@ -153,7 +153,7 @@ impl App {
         if self.suggest_due.is_some_and(|d| now >= d) {
             self.suggest_due = None;
             let q = self.search_text.trim().to_owned();
-            if !self.offline_only && self.forgets_pending == 0 && (!q.is_empty() || self.logged_in)
+            if !self.offline_only && !self.search_addons_only && self.forgets_pending == 0 && (!q.is_empty() || self.logged_in)
             {
                 self.backend.request(Req::Suggest {
                     query: q,
@@ -313,6 +313,11 @@ impl App {
             Resp::YoutubeSearch { query, tracks } => self.youtube_results = Some((query, tracks)),
             Resp::RadioSearch { query, tracks } => self.radio_search.receive(query, tracks),
             Resp::RadioSeeds(tracks) => self.radio_search.receive_seeds(tracks),
+            Resp::AddonSearch { query, tracks } => {
+                if self.addon_search_asked.as_ref() == Some(&query) {
+                    self.addon_search_results = Some((query, tracks));
+                }
+            }
             Resp::Search(r) => {
                 if self.smoke.as_ref() == Some(&r.query) {
                     self.smoke = None;
@@ -641,12 +646,18 @@ impl App {
                 }
             }
             Resp::Video { id, height, clip } => {
-                if let Some((v, state)) = &mut self.video
-                    && *v == id
-                    && self.video_height == height
-                    && state.is_none()
-                {
-                    *state = Some(clip.map_or(super::VideoState::Failed, super::VideoState::Saved));
+                let startup = self.video_height.min(super::VIDEO_START_HEIGHT);
+                if let Some((v, state)) = &mut self.video && *v == id {
+                    if height == startup && height < self.video_height && state.is_none() {
+                        *state = clip.map(super::VideoState::Saved);
+                        self.backend.request(Req::Video { id, height: self.video_height });
+                    } else if height == self.video_height {
+                        if matches!(state, Some(super::VideoState::Saved(_) | super::VideoState::Playing { .. })) {
+                            self.video_upgrade = clip.map(super::VideoState::Saved);
+                        } else {
+                            *state = Some(clip.map_or(super::VideoState::Failed, super::VideoState::Saved));
+                        }
+                    }
                 }
             }
             Resp::VideoOf {
@@ -666,7 +677,7 @@ impl App {
                         });
                         self.backend.request(Req::Video {
                             id: v.id,
-                            height: self.video_height,
+                            height: self.video_height.min(super::VIDEO_START_HEIGHT),
                         });
                     }
                 }

@@ -219,6 +219,7 @@ object SourceRegistry {
                         qualityOptions = emptyList(),
                         pickedQuality = null,
                         aveuAuth = false,
+                        checkValidLossless = false,
                         requiresDifferentClientAuth = false,
                     )
                 } else config
@@ -260,8 +261,10 @@ object SourceRegistry {
             .filterNot { it.kind == SourceKind.MODULE }
             .map { config ->
                 when {
-                    config.kind == SourceKind.YOUTUBE && !config.enabled -> config.copy(enabled = true)
                     config.kind == SourceKind.JIOSAAVN && forceJioSaavnOff -> config.copy(enabled = false)
+                    config.kind == SourceKind.ADDON && config.checkValidLossless &&
+                        canonicalUrl(config.baseUrl) == MULTI_SOURCE_HIRES_URL -> config.copy(checkValidLossless = false)
+                    config.id == TELEGRAM_DEFAULT_ID && config.baseUrl.isBlank() -> config.copy(enabled = false)
                     else -> config
                 }
             }
@@ -450,6 +453,8 @@ object SourceRegistry {
 
     fun config(configId: String): SourceConfig? = configs.value.firstOrNull { it.id == configId }
 
+    fun youtubeEnabled(): Boolean = configs.value.firstOrNull { it.kind == SourceKind.YOUTUBE }?.enabled != false
+
     /**
      * Drops completed addon track answers for an explicit quality retry.
      *
@@ -495,19 +500,7 @@ object SourceRegistry {
         publish(configs.value.filterNot { it.id == configId })
     }
 
-    /**
-     * Turns one source on or off.
-     *
-     * YouTube is not switchable and silently ignores a request to disable it.
-     * It is the only source that can supply a home feed, radio or related
-     * tracks, and nothing else holds the full catalogue — switching it off
-     * doesn't even stop it being played, because a YouTube-queued track whose
-     * substitutes all miss still falls back to it. A switch that cannot honour
-     * its own off position is worse than no switch, so it isn't offered one:
-     * see [SourcesScreen][app.aveu.night.ui.screens.SourcesScreen].
-     */
     fun setEnabled(configId: String, enabled: Boolean) {
-        if (!enabled && config(configId)?.kind == SourceKind.YOUTUBE) return
         publish(configs.value.map { if (it.id == configId) it.copy(enabled = enabled) else it })
     }
 
@@ -749,10 +742,10 @@ object SourceRegistry {
             allowDownloads = true,
         ),
         SourceConfig(
-            id = "5d376830-87c2-4b96-9709-1b79bc9282d8",
+            id = TELEGRAM_DEFAULT_ID,
             kind = SourceKind.ADDON,
             label = "aveu Telegram Music",
-            enabled = true,
+            enabled = false,
             allowDownloads = true,
         ),
         SourceConfig(
@@ -784,6 +777,7 @@ object SourceRegistry {
     private const val RETIRED_DEFAULT_ADDON_URL_SHA256 = "1bc885882676e4a8945fa8f7fd8b1c0d96f363f80b96537a3a07650f26c3e437"
     private const val LEGACY_HIRES_DEFAULT_URL_SHA256 = "e026335645ccae8b3654961acd4a0e3d6fe188de8d7413baf2d2238ffd9685b9"
     private const val MULTI_SOURCE_HIRES_URL = "https://aveu-multi-source-hires.syrrnight.workers.dev"
+    private const val TELEGRAM_DEFAULT_ID = "5d376830-87c2-4b96-9709-1b79bc9282d8"
     private const val PREFIX = "src:"
     private const val SEPARATOR = "::"
 }

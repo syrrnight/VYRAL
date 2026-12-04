@@ -143,6 +143,7 @@ pub fn preferred_audio<'a>(formats: &'a [Value], itags: &[u64]) -> impl Iterator
 #[derive(Clone, Copy, Debug)]
 pub enum AudioTier {
     Startup,
+    Standard,
     Preferred,
     Aac,
 }
@@ -151,6 +152,7 @@ impl AudioTier {
     fn itags(self) -> &'static [u64] {
         match self {
             Self::Startup => &[249, 139, 250, 140, 251],
+            Self::Standard => &[250, 139, 249, 140, 251],
             Self::Preferred => &[251, 140, 250, 139, 249],
             Self::Aac => &[140, 139],
         }
@@ -162,6 +164,11 @@ pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: 
     let formats = resp["streamingData"]["adaptiveFormats"].as_array().map(Vec::as_slice).unwrap_or_default();
     preferred_audio(formats, tier.itags())
         .find_map(|(f, itag)| {
+            if matches!(tier, AudioTier::Standard)
+                && !f["averageBitrate"].as_u64().or(f["bitrate"].as_u64()).is_some_and(|rate| (1..=128_000).contains(&rate))
+            {
+                return None;
+            }
             log::info!("visionOS: {video_id} itag {itag} ({} kbps)", f["averageBitrate"].as_u64().or(f["bitrate"].as_u64()).unwrap_or(0) / 1000);
             Some(Stream {
                 url: f["url"].as_str()?.to_owned(),

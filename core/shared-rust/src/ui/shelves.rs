@@ -70,10 +70,13 @@ impl App {
             .home
             .iter_mut()
             .flat_map(|h| &mut h.shelves)
-            .chain(self.explore.iter_mut().flat_map(|e| &mut e.shelves))
             .chain(self.mood.iter_mut().flat_map(|m| &mut m.shelves));
         for shelf in shelves {
             merge(shelf, &source, &batch);
+        }
+        if let Some(explore) = &mut self.explore {
+            for shelf in &mut explore.shelves { merge(shelf, &source, &batch); }
+            explore.keep_distinct_tracks();
         }
     }
 }

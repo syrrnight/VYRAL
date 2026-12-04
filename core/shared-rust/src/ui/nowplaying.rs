@@ -76,8 +76,9 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             }
             ctx.data_mut(|d| d.insert_temp(swipe_id, swipe));
             let painter = ui.painter_at(rect);
-            let live = super::live_canvas::surface(app, ui, rect, now);
-            if live.is_none() {
+            let chrome = super::live_canvas::controls(app, ui, rect, now);
+            let live = super::live_canvas::surface(app, ui, rect, now, chrome);
+            if !live {
                 let art = matches!(b.mode, BgMode::Kawarp | BgMode::CoverStatic);
                 if b.mode == BgMode::CoverFullbleed {
                     let solid = look.solid();
@@ -148,7 +149,7 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             }
             let mut child =
                 ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(32.0, 20.0))));
-            body(app, &mut child, now, live.as_ref());
+            body(app, &mut child, now, live, chrome);
         });
     super::player_output::overlay(app, ctx);
 }
@@ -239,7 +240,7 @@ impl SwipeDirection {
     }
 }
 
-fn body(app: &mut App, ui: &mut Ui, now: f64, live: Option<&super::live_canvas::Presentation>) {
+fn body(app: &mut App, ui: &mut Ui, now: f64, live: bool, chrome: f32) {
     use crate::preset::{Layout, Side};
     let hold = app
         .mix_hold()
@@ -273,9 +274,9 @@ fn body(app: &mut App, ui: &mut Ui, now: f64, live: Option<&super::live_canvas::
             .max_rect(header)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    if let Some(live) = live.filter(|_| app.np_tab == NpTab::Art) {
-        hui.multiply_opacity(live.chrome);
-        if live.chrome < 0.02 {
+    if app.np_tab == NpTab::Art {
+        hui.multiply_opacity(chrome);
+        if chrome < 0.02 {
             hui.disable();
         }
     }
@@ -343,8 +344,8 @@ fn body(app: &mut App, ui: &mut Ui, now: f64, live: Option<&super::live_canvas::
     });
 
     let content = Rect::from_min_max(pos2(area.left(), header.bottom() + 12.0), area.max);
-    if let Some(live) = live.filter(|_| app.np_tab == NpTab::Art) {
-        super::live_canvas::deck(app, ui, content, &track, now, live.chrome);
+    if live && app.np_tab == NpTab::Art {
+        super::live_canvas::deck(app, ui, content, &track, now, chrome);
         return;
     }
     let last_id = egui::Id::unique("np-last-panel");
@@ -522,7 +523,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64, live: Option<&super::live_canvas::
         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(content));
         cui.set_clip_rect(content.intersect(ui.clip_rect()));
         cui.multiply_opacity(opacity);
-        cover_column(app, &mut cui, col, &track, no_lyrics, now, px);
+        cover_column(app, &mut cui, col, &track, no_lyrics, now, px, chrome);
     }
 }
 
@@ -541,6 +542,7 @@ fn cover_column(
     no_lyrics: bool,
     now: f64,
     px: u32,
+    chrome: f32,
 ) {
     let track = &app.with_cover(track);
     use crate::preset::Shape;
@@ -641,7 +643,12 @@ fn cover_column(
                 .rect_filled(art, cr, theme::shade(1.0 - cs.brightness));
         }
     }
-    track_controls(app, ui, art, track, no_lyrics, now);
+    let mut controls = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()));
+    controls.multiply_opacity(chrome);
+    if chrome < 0.02 {
+        controls.disable();
+    }
+    track_controls(app, &mut controls, art, track, no_lyrics, now);
 }
 
 pub(super) fn track_controls(

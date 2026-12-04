@@ -129,7 +129,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** What the Search tab searches: YouTube Music, or the Local Music folder on this device. */
-enum class SearchSource { YOUTUBE, LIBRARY, ADDONS }
+enum class SearchSource { ALL, LIBRARY, ADDONS }
 
 private fun PendingLibraryChange.belongsToListener(accountId: String?, profileId: String?): Boolean =
     accountId == null || (this.accountId == accountId && this.profileId == profileId)
@@ -252,7 +252,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val _results = MutableStateFlow<UiState<List<SearchResult>>?>(null)
-    val results: StateFlow<UiState<List<SearchResult>>?> = _results.asStateFlow()
 
     /** The mixed YouTube Music result page is the fast, useful default. */
     private val _filter = MutableStateFlow(SearchFilter.ALL)
@@ -297,7 +296,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val typeaheadResults: StateFlow<List<SearchResult>> = _typeaheadResults.asStateFlow()
 
     /** Where the Search tab looks — see [setSearchSource]. */
-    private val _searchSource = MutableStateFlow(SearchSource.YOUTUBE)
+    private val _searchSource = MutableStateFlow(SearchSource.ALL)
     val searchSource: StateFlow<SearchSource> = _searchSource.asStateFlow()
 
     /**
@@ -309,6 +308,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _addonResults = MutableStateFlow<UiState<List<Song>>?>(null)
     val addonResults: StateFlow<UiState<List<Song>>?> = _addonResults.asStateFlow()
     private var addonSearchJob: Job? = null
+
+    val results = combine(_results, _addonResults, _searchSource, _filter) { catalog, addons, source, filter ->
+        if (source != SearchSource.ALL || (filter != SearchFilter.ALL && filter != SearchFilter.SONGS)) {
+            return@combine catalog
+        }
+        val extra = (addons as? UiState.Success)?.data.orEmpty()
+        if (extra.isEmpty()) {
+            return@combine if (catalog is UiState.Error && addons is UiState.Loading) UiState.Loading else catalog
+        }
+        val rows = (catalog as? UiState.Success)?.data.orEmpty()
+        fun Song.recordingKey() = title.trim().lowercase(Locale.ROOT) to artist.trim().lowercase(Locale.ROOT)
+        val seen = rows.mapNotNull {
+            when (it) {
+                is SearchResult.Track -> it.song.recordingKey()
+                is SearchResult.TopTrack -> it.song.recordingKey()
+                is SearchResult.Browse -> null
+            }
+        }.toMutableSet()
+        val remaining = extra.filter { seen.add(it.recordingKey()) }.iterator()
+        UiState.Success(buildList {
+            rows.forEach { row ->
+                add(row)
+                if (row is SearchResult.Track && remaining.hasNext()) add(SearchResult.Track(remaining.next()))
+            }
+            for (song in remaining) add(SearchResult.Track(song))
+        })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The words typed into the Addons search before, newest first. */
     val addonSearchHistory: StateFlow<List<String>> = SearchHistory.addonRecent
@@ -2670,11 +2696,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchSubmitted = true
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
-        // Signed in, like any search the user commits to: an anonymous search
-        // ranks by what is popular, not by what this account listens to. A
-        // term picked here is a whole query, the same one YouTube Music's own
-        // app files in history when its suggestion is tapped.
-        runSearch()
+        if (_searchSource.value != SearchSource.LIBRARY) runAddonSearch(term.trim())
+        if (_searchSource.value == SearchSource.ALL) runSearch()
     }
 
     fun removeSearch(id: String) = SearchHistory.remove(id)
@@ -2682,6 +2705,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearchHistory() = SearchHistory.clear()
 
     fun onQueryChange(newValue: String) {
+        if (_query.value.trim() != newValue.trim()) {
+            addonSearchJob?.cancel()
+            _addonResults.value = null
+        }
         _query.value = newValue
         if (newValue.isBlank()) {
             searchSubmitted = false
@@ -2701,7 +2728,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchSubmitted = false
         // The Library source answers from the device on every keystroke (see
         // [libraryResults]); YouTube's completions have nothing to add to it.
-        if (_searchSource.value != SearchSource.YOUTUBE) return
+        if (_searchSource.value != SearchSource.ALL) return
         // While typing, surface text completions — the pipeline already feeds
         // them through [suggestRequests] and publishes results via typeahead.
         suggestRequests.tryEmit(newValue)
@@ -2717,11 +2744,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchSubmitted = true
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
-        if (_searchSource.value == SearchSource.ADDONS) {
-            runAddonSearch(q)
-            return
-        }
-        runSearch(refresh = true)
+        runAddonSearch(q)
+        if (_searchSource.value == SearchSource.ALL) runSearch(refresh = true)
     }
 
     /**
@@ -2730,15 +2754,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * no single catalogue buries the others.
      */
     private fun runAddonSearch(q: String) {
-        SearchHistory.recordAddonQuery(q)
+        if (q.isBlank()) return
+        val addonsOnly = _searchSource.value == SearchSource.ADDONS
+        if (addonsOnly) {
+            SearchHistory.recordAddonQuery(q)
+            _searchScrollReset.value += 1
+        }
         addonSearchJob?.cancel()
-        _searchScrollReset.value += 1
         // Every enabled addon, including ones the connection's quality setting
         // skips for playback: their rows are still worth seeing, and the
         // search page dims them and says why on a tap — see `isBlocked` there.
         val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
         if (addons.isEmpty()) {
-            _addonResults.value = UiState.Error(text(R.string.search_addons_none))
+            _addonResults.value = if (addonsOnly) UiState.Error(text(R.string.search_addons_none)) else null
             return
         }
         _addonResults.value = UiState.Loading
@@ -2747,7 +2775,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 addons.map { addon ->
                     async {
                         withTimeoutOrNull(ADDON_SEARCH_TIMEOUT_MS) {
-                            runCatching { addon.search(q, limit = ADDON_SEARCH_LIMIT) }.getOrDefault(emptyList())
+                            try {
+                                addon.search(q, limit = ADDON_SEARCH_LIMIT)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
                         } ?: emptyList()
                     }
                 }.map { it.await() }
@@ -2756,7 +2790,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val longest = perAddon.maxOfOrNull { it.size } ?: 0
                 for (i in 0 until longest) perAddon.forEach { rows -> rows.getOrNull(i)?.let(::add) }
             }
-            _addonResults.value = UiState.Success(merged)
+            _addonResults.value = UiState.Success(merged.distinctBy { it.videoId })
         }
     }
 
@@ -2770,13 +2804,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSearchSource(source: SearchSource) {
         if (_searchSource.value == source) return
         _searchSource.value = source
+        addonSearchJob?.cancel()
+        _addonResults.value = null
+        newestRequestId.incrementAndGet()
+        searchSession = null
+        _searchLoadingMore.value = false
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
         _searchScrollReset.value += 1
         when (source) {
             SearchSource.LIBRARY -> loadLibrarySongs()
-            SearchSource.YOUTUBE -> submitSearch()
-            SearchSource.ADDONS -> if (_query.value.isNotBlank()) submitSearch()
+            SearchSource.ALL, SearchSource.ADDONS -> submitSearch()
         }
     }
 
@@ -2846,6 +2884,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun runSearch(refresh: Boolean = false) {
+        if (_searchSource.value != SearchSource.ALL) return
         val query = _query.value
         if (query.isBlank()) {
             // Nothing in flight can still be waiting to overwrite this: the
@@ -2885,6 +2924,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSearchPipeline() = viewModelScope.launch {
         searchRequests
             .collectLatest { request ->
+                if (request.requestId != newestRequestId.get()) return@collectLatest
                 val key = cacheKey(request.query, request.filter)
                 // Something to look at immediately: the exact answer if this
                 // query has been run before, otherwise the closest earlier
@@ -2905,15 +2945,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return@collectLatest
                 }
 
-                // Search is YouTube's alone. A module is a *substitution*
-                // layer, not a catalogue to browse: it never has cover art,
-                // radio, related tracks or an album page, so its rows arrived
-                // in the results list looking like YouTube's and then behaved
-                // nothing like them. Every track found here takes the ordinary
-                // YouTube path and is handed to the module at playback time —
-                // see [SourceResolver.substituteForYouTube] — which upgrades
-                // the ones it holds without any of them having to be a
-                // separate row to pick between.
                 // Signed in whenever there is an account: YouTube ranks a
                 // search by the listener's history, and an anonymous one is
                 // what filled results with songs the user never plays.

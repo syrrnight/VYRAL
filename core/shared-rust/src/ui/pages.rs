@@ -1000,6 +1000,34 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
         offline_track_results(app, ui, &tracks, now, pick);
         return;
     }
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if widgets::chip(ui, "All", !app.search_addons_only && !app.search_youtube).clicked()
+            && (app.search_addons_only || app.search_youtube)
+        {
+            app.search_addons_only = false;
+            app.search_youtube = false;
+            if !q.is_empty() && app.search.as_ref().is_none_or(|result| result.query != q) {
+                app.backend.request(crate::backend::Req::Search(q.to_owned()));
+            }
+        }
+        if widgets::chip(ui, "Add-ons", app.search_addons_only).clicked() {
+            app.search_addons_only = true;
+            app.search_youtube = false;
+            app.suggestions = Default::default();
+            app.suggest_due = None;
+        }
+        if app.youtube_search && widgets::chip(ui, "YouTube", app.search_youtube).clicked() {
+            app.search_addons_only = false;
+            app.search_youtube = true;
+        }
+    });
+    if q.trim().is_empty() && app.search_addons_only {
+        ui.add_space(18.0);
+        ui.label(RichText::new("Search tracks from enabled add-ons.").color(theme::text_dim()));
+        return;
+    }
     if q.trim().is_empty() {
         ui.add_space(26.0);
         recent_searches(ui, app);
@@ -1022,31 +1050,46 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
         }
         return;
     }
-    if app.youtube_search {
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if widgets::chip(ui, "YouTube Music", !app.search_youtube).clicked() {
-                app.search_youtube = false;
-            }
-            if widgets::chip(ui, "YouTube", app.search_youtube).clicked() {
-                app.search_youtube = true;
-            }
-        });
-        if app.search_youtube {
-            return youtube_results(app, ui, q, pick, now);
-        }
+    if app.search_youtube {
+        return youtube_results(app, ui, q, pick, now);
     }
-    if app.search.as_ref().is_none_or(|r| r.query != q) {
-        ui.add_space(14.0);
+    if !pick && app.addon_search_asked.as_deref() != Some(q) {
+        app.addon_search_asked = Some(q.to_owned());
+        app.addon_search_results = None;
+        app.backend.request(crate::backend::Req::AddonSearch(q.to_owned()));
+    }
+    let addons = app.addon_search_results.as_ref().filter(|(query, _)| query == q).map(|(_, tracks)| tracks);
+    if app.search_addons_only && !pick {
+        match addons {
+            Some(Ok(tracks)) if !tracks.is_empty() => search_song_list(app, ui, tracks.clone(), now),
+            Some(Ok(_)) => { ui.label("No add-on results"); }
+            Some(Err(message)) => { ui.label(message); }
+            None => placeholder(app, ui, now, 2, CARD),
+        }
+        return;
+    }
+    let has_addons = matches!(addons, Some(Ok(tracks)) if !tracks.is_empty()) && !pick;
+    let Some(r) = app.search.as_ref().filter(|result| result.query == q) else {
+        if let Some(Ok(tracks)) = addons.filter(|_| has_addons) {
+            search_song_list(app, ui, tracks.clone(), now);
+        } else {
+            ui.add_space(14.0);
+            placeholder(app, ui, now, 2, CARD);
+        }
+        return;
+    };
+    let tracks = mixed_search_tracks(&r.tracks, match addons {
+        Some(Ok(tracks)) if !pick => tracks,
+        _ => &[],
+    });
+    let rows = Rows::new(app, now);
+    let acts = &mut app.actions;
+    let liked = &app.liked;
+    if !pick && addons.is_none() && r.tracks.is_empty() && r.artists.is_empty() && r.albums.is_empty() && r.playlists.is_empty() {
         placeholder(app, ui, now, 2, CARD);
         return;
     }
-    let rows = Rows::new(app, now);
-    let Some(r) = &app.search else { return };
-    let acts = &mut app.actions;
-    let liked = &app.liked;
-    if r.tracks.is_empty() && r.artists.is_empty() && r.albums.is_empty() && r.playlists.is_empty()
+    if tracks.is_empty() && r.artists.is_empty() && r.albums.is_empty() && r.playlists.is_empty()
     {
         ui.add_space(18.0);
         ui.label(
@@ -1064,7 +1107,7 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
             .filter(|a| a.title.eq_ignore_ascii_case(q.trim()))
         {
             top_result(ui, top, false, acts);
-        } else if let Some(t) = r.tracks.first() {
+        } else if let Some(t) = tracks.first() {
             let c = Card {
                 title: t.title.clone(),
                 subtitle: format!("Song • {}", t.artist_line()),
@@ -1079,16 +1122,17 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
         ui.vertical(|ui| {
             ui.label(RichText::new("Songs").font(theme::bold(24.0)));
             ui.add_space(8.0);
-            for (i, t) in r.tracks.iter().take(4).enumerate() {
+            for (i, t) in tracks.iter().take(4).enumerate() {
                 let o = RowOpts {
                     pick,
+                    added_by: addon_marker(t),
                     ..rows.opts(liked, t, None, false)
                 };
                 if track_row(ui, t, &o, acts).clicked() {
                     acts.push(if pick {
                         Action::TransferPick(t.clone())
                     } else {
-                        Action::Play(r.tracks.clone(), i)
+                        Action::Play(tracks.clone(), i)
                     });
                 }
             }
@@ -1096,25 +1140,55 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
     });
     card_row(ui, "s-artists", "Artists", &r.artists, acts);
     card_row(ui, "s-albums", "Albums", &r.albums, acts);
-    if r.tracks.len() > 4 {
+    if tracks.len() > 4 {
         ui.add_space(26.0);
         ui.label(RichText::new("More songs").font(theme::bold(24.0)));
         ui.add_space(10.0);
-        for (i, t) in r.tracks.iter().enumerate().skip(4) {
+        for (i, t) in tracks.iter().enumerate().skip(4) {
             let o = RowOpts {
                 pick,
+                added_by: addon_marker(t),
                 ..rows.opts(liked, t, None, true)
             };
             if track_row(ui, t, &o, acts).clicked() {
                 acts.push(if pick {
                     Action::TransferPick(t.clone())
                 } else {
-                    Action::Play(r.tracks.clone(), i)
+                    Action::Play(tracks.clone(), i)
                 });
             }
         }
     }
     card_row(ui, "s-pl", "Playlists", &r.playlists, acts);
+}
+
+fn addon_marker(track: &Track) -> Option<String> {
+    track.id.starts_with("addon:").then(|| "Add-on".to_owned())
+}
+
+fn mixed_search_tracks(catalog: &[Track], addons: &[Track]) -> Vec<Track> {
+    let key = |track: &Track| (track.title.trim().to_lowercase(), track.artist_line().trim().to_lowercase());
+    let mut seen: HashSet<_> = catalog.iter().map(key).collect();
+    let mut addons = addons.iter().filter(|track| seen.insert(key(track)));
+    let mut mixed = Vec::with_capacity(catalog.len() + addons.size_hint().1.unwrap_or(0));
+    for track in catalog {
+        mixed.push(track.clone());
+        mixed.extend(addons.next().cloned());
+    }
+    mixed.extend(addons.cloned());
+    mixed
+}
+
+fn search_song_list(app: &mut App, ui: &mut Ui, tracks: Vec<Track>, now: f64) {
+    ui.add_space(12.0);
+    let rows = Rows::new(app, now);
+    widgets::visible_rows(ui, tracks.len(), |ui, index| {
+        let track = &tracks[index];
+        let opts = RowOpts { added_by: addon_marker(track), ..rows.opts(&app.liked, track, None, true) };
+        if track_row(ui, track, &opts, &mut app.actions).clicked() {
+            app.actions.push(Action::Play(tracks.clone(), index));
+        }
+    });
 }
 
 fn offline_podcasts(app: &mut App, ui: &mut Ui, now: f64) {
@@ -4006,7 +4080,7 @@ pub(super) fn settings_pane(app: &mut App, ui: &mut Ui, pane: super::SettingsPan
         Account => settings_account(app, ui),
         Playback => settings_playback(app, ui),
         Equalizer => settings_equalizer(app, ui),
-        Downloads => settings_downloads(ui),
+        Downloads => settings_downloads(app, ui),
         Lyrics => settings_lyrics(app, ui),
         Artists => settings_artists(app, ui),
         Appearance => {
@@ -4156,14 +4230,6 @@ pub(super) fn settings_updates(app: &mut App, ui: &mut Ui) {
     settings_card(ui, |ui| {
         setting_row(
             ui,
-            "Automatically download listened songs",
-            Some("Save each song after a qualifying listen. Older songs remain available to download from Listening History."),
-            |ui| {
-                toggle(ui, &mut app.download_listened_songs, "Automatically download listened songs");
-            },
-        );
-        setting_row(
-            ui,
             "Offline Only",
             Some(
                 "Block network requests, play downloads and media in your selected folder, and keep library changes on this device until you turn it off.",
@@ -4189,28 +4255,6 @@ pub(super) fn settings_updates(app: &mut App, ui: &mut Ui) {
                 }
             },
         );
-    });
-    section_label(ui, "Library", None);
-    let (account, profile) = app.library_scope();
-    let pending = app
-        .local_library
-        .pending_count_for(account.as_deref(), profile.as_deref());
-    let detail = if pending == 0 {
-        "Keep likes, saved playlists and artist follows on this device until sync is available."
-            .to_owned()
-    } else {
-        format!(
-            "{pending} library change{} waiting to sync. Search and playback stay online.",
-            if pending == 1 { " is" } else { "s are" }
-        )
-    };
-    settings_card(ui, |ui| {
-        setting_row(ui, "Local Only", Some(&detail), |ui| {
-            let was = app.local_only;
-            if toggle(ui, &mut app.local_only, "Local Only").changed() && was && !app.local_only {
-                app.local_sync_retry_at = 0.0;
-            }
-        });
     });
 }
 
@@ -4543,13 +4587,23 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
         divider(ui);
         setting_row(
             ui,
-            "Hi-Res audio",
+            "Sources",
             Some(
-                "Addon servers that serve hi-res copies of songs. When one has the song, its copy plays instead of YouTube's, and its quality shows in the player.",
+                "Play from YouTube Music or enable compatible audio add-ons.",
             ),
             |_| {},
         );
         divider(ui);
+        setting_row(
+            ui,
+            "YouTube Music",
+            Some("Use YouTube Music for audio. Home, Radio, and Search can still use its catalogue."),
+            |ui| {
+                if toggle(ui, &mut app.youtube_music_enabled, "YouTube Music").changed() {
+                    app.backend.set_youtube_music_enabled(app.youtube_music_enabled);
+                }
+            },
+        );
         ui.add_space(12.0);
         hires_sources_editor(app, ui);
         ui.add_space(10.0);
@@ -4889,6 +4943,8 @@ fn hires_sources_editor(app: &mut App, ui: &mut Ui) {
     }
     if edited {
         app.backend.set_hires_source(&live_sources(app));
+        app.addon_search_asked = None;
+        app.addon_search_results = None;
     }
     if app.hires_adding {
         let resp = super::text_field(
@@ -4907,6 +4963,8 @@ fn hires_sources_editor(app: &mut App, ui: &mut Ui) {
             if !link.is_empty() && !app.hires_sources.iter().any(|s| s.trim() == link) {
                 app.hires_sources.push(link);
                 app.backend.set_hires_source(&live_sources(app));
+                app.addon_search_asked = None;
+                app.addon_search_results = None;
             }
             app.hires_draft.clear();
             app.hires_adding = false;
@@ -4928,15 +4986,43 @@ fn live_sources(app: &App) -> String {
         .join("\n")
 }
 
-fn settings_downloads(ui: &mut Ui) {
+fn settings_downloads(app: &mut App, ui: &mut Ui) {
     section_label(ui, "Downloads", None);
     ui.label(
-        RichText::new("Download songs from their menu. They're saved at the best quality your account gets, tagged with their cover art, and play from the file, even offline.")
+        RichText::new("Download songs from their menu and play the saved files offline.")
             .font(theme::regular(13.0))
             .color(theme::text_dim()),
     );
     ui.add_space(12.0);
     settings_card(ui, |ui| {
+        use crate::backend::DownloadQuality;
+        setting_row(
+            ui,
+            "Download quality",
+            Some("Standard uses up to 128 kbps. High saves lossy audio. Lossless requires a lossless source."),
+            |ui| {
+                let button = dropdown_button(ui, app.download_quality.label(), 110.0, "Download quality");
+                egui::Popup::menu(&button).show(|ui| {
+                    for quality in [DownloadQuality::Standard, DownloadQuality::High, DownloadQuality::Lossless] {
+                        if option_row(ui, quality.label(), app.download_quality == quality).clicked() {
+                            app.download_quality = quality;
+                            app.backend.set_download_quality(quality);
+                            ui.close();
+                        }
+                    }
+                });
+            },
+        );
+        divider(ui);
+        setting_row(
+            ui,
+            "Automatically download listened songs",
+            Some("Save each song after a qualifying listen. Older songs remain available to download from Listening History."),
+            |ui| {
+                toggle(ui, &mut app.download_listened_songs, "Automatically download listened songs");
+            },
+        );
+        divider(ui);
         let folder = crate::downloads::folder().display().to_string();
         setting_row(ui, "Download folder", Some(&folder), |ui| {
             if pill(ui, "Change", None, false).clicked() {
@@ -5257,12 +5343,12 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
         divider(ui);
         setting_row(
             ui,
-            "Auto-hide canvas controls",
+            "Auto-hide player controls",
             Some(
-                "Hide the controls after five seconds while playing. Tap the canvas or move the mouse to bring them back.",
+                "Hide expanded-player controls after five seconds while playing. Move the mouse or click the artwork to show them.",
             ),
             |ui| {
-                toggle(ui, &mut app.canvas_auto_hide, "Auto-hide canvas controls");
+                toggle(ui, &mut app.canvas_auto_hide, "Auto-hide player controls");
             },
         );
         divider(ui);
