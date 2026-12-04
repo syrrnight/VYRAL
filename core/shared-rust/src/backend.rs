@@ -1303,12 +1303,15 @@ impl Backend {
         }
         let video_id = video_id.as_str();
         let at = from.map_or(at, |from| self.api.version_position(from, video_id, at));
-        *self.current.lock().unwrap() = Some((video_id.to_owned(), shared.clone()));
-        log::debug!("play {video_id} (gen {generation}): stream open in {:?}", t0.elapsed());
-        if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation {
-            shared.cancel();
-            return Ok(());
+        {
+            let mut current = self.current.lock().unwrap();
+            if self.audio.status.wanted_gen.load(Ordering::Acquire) != generation {
+                shared.cancel();
+                return Ok(());
+            }
+            *current = Some((video_id.to_owned(), shared.clone()));
         }
+        log::debug!("play {video_id} (gen {generation}): stream open in {:?}", t0.elapsed());
 
         if !self.is_offline_only() && let Some(cast) = self.audio.cast().filter(|cast| cast.active()) {
             let track = meta.clone().ok_or_else(|| anyhow::anyhow!("No track metadata for casting"))?;
@@ -1525,7 +1528,20 @@ impl Backend {
 
     async fn resolve_audio(&self, video_id: &str, best: bool, track: Option<&Track>) -> anyhow::Result<(Source, ResolvedStream)> {
         if video_id.starts_with("addon:") {
-            return Ok((Source::HiRes, self.resolve_from(Source::HiRes, video_id, track).await?));
+            return match self.resolve_from(Source::HiRes, video_id, track).await {
+                Ok(stream) => Ok((Source::HiRes, stream)),
+                Err(error) => {
+                    let sources = self.hires.read().unwrap().clone();
+                    let Some(track) = track.filter(|track| sources.iter().any(|source| source.owns(&track.id))) else {
+                        return Err(error);
+                    };
+                    let Some(duration) = track.duration else { return Err(error) };
+                    let mut recording = track.clone();
+                    recording.id.clear();
+                    self.from_hires(&sources, &recording, None, Some(u64::from(duration) * 1000)).await
+                        .map(|stream| (Source::HiRes, stream)).ok_or(error)
+                }
+            };
         }
         match self.resolve_youtube(video_id, best).await {
             Ok(stream) => Ok(stream),

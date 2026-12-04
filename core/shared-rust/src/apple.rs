@@ -319,16 +319,28 @@ pub async fn song_motion(http: &reqwest::Client, title: &str, artist: &str, albu
     let v = api(http, &q).await?;
     let hits = v.pointer("/results/songs/data")?.as_array()?;
     log::debug!("apple: {} song candidates for canvas", hits.len());
-    let (_, hit) = best(hits, title, artist, album, false)?;
-    log::debug!("apple: matched canvas song {:?}, album {:?}", hit.pointer("/attributes/name"), hit.pointer("/attributes/albumName"));
-    if let Some(m) = hit.pointer("/attributes/editorialVideo").map(motion_urls)
-        && (m.square.is_some() || m.portrait.is_some())
-    {
-        return Some(m);
+    let mut matches: Vec<_> = hits.iter().filter_map(|hit| {
+        let name = hit.pointer("/attributes/name")?.as_str()?;
+        let normalized = norm(name);
+        let wanted = norm(title);
+        if normalized != wanted && !normalized.starts_with(&wanted) { return None; }
+        score(title, artist, album, hit, false).map(|rank| (rank, hit))
+    }).collect();
+    matches.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    let mut seen = std::collections::HashSet::new();
+    let mut releases = Vec::new();
+    for (_, hit) in matches {
+        if let Some(motion) = hit.pointer("/attributes/editorialVideo").map(motion_urls)
+            && (motion.square.is_some() || motion.portrait.is_some())
+        {
+            return Some(motion);
+        }
+        if let Some(id) = album_id(hit) && seen.insert(id.clone()) && releases.len() < 3 {
+            releases.push(id);
+        }
     }
-    let id = album_id(hit)?;
-    log::debug!("apple: checking motion artwork on album {id}");
-    album_by_id(http, &id).await
+    futures_util::future::join_all(releases.iter().map(|id| album_by_id(http, id)))
+        .await.into_iter().flatten().next()
 }
 
 pub async fn album_motion(http: &reqwest::Client, album: &str, artist: &str) -> Option<Motion> {

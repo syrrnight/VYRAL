@@ -295,12 +295,23 @@ impl Client {
             anyhow::bail!("the addon's format isn't playable ({codec} {container} {mime})");
         };
         let mut size = json_size(&json);
+        let mut data = None;
         if size == 0 {
             size = content_size(http, &stated_url).await.unwrap_or(0);
         }
         if size == 0 {
-            log::info!("hi-res: stream size unknown for \"{}\", using ranged placeholder", candidate.title);
-            size = 512 * 1024 * 1024;
+            const MAX_BUFFER: usize = 128 * 1024 * 1024;
+            let mut response = http.get(&stated_url).header("User-Agent", USER_AGENT)
+                .timeout(REQUEST_TIMEOUT).send().await.and_then(reqwest::Response::error_for_status)
+                .map_err(reqwest::Error::without_url)?;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(reqwest::Error::without_url)? {
+                anyhow::ensure!(bytes.len() + chunk.len() <= MAX_BUFFER, "the addon file is too large to buffer");
+                bytes.extend_from_slice(&chunk);
+            }
+            anyhow::ensure!(!bytes.is_empty(), "the addon returned an empty audio file");
+            size = bytes.len() as u64;
+            data = Some(bytes);
         }
         let sample_rate = json.get("sampleRate").and_then(Value::as_f64).filter(|r| *r > 0.0).map(|r| if r < 1000.0 { (r * 1000.0) as u32 } else { r as u32 })
             .or_else(|| number_before(&label, "khz").map(|r| (r * 1000.0) as u32));
@@ -323,7 +334,7 @@ impl Client {
             size,
             duration_ms,
         };
-        Ok(Some(Stream { url: stated_url, size, duration_ms, format, info, data: None }))
+        Ok(Some(Stream { url: stated_url, size, duration_ms, format, info, data }))
     }
 
     fn endpoint(&self, segments: &[&str], params: &[(String, String)]) -> anyhow::Result<String> {
@@ -752,7 +763,8 @@ const VERSION_WORDS: &[&str] = &[
 ];
 
 async fn get_json(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
-    let response = http.get(url).timeout(REQUEST_TIMEOUT).header("Accept", "application/json").header("User-Agent", USER_AGENT).send().await?;
+    let response = http.get(url).timeout(REQUEST_TIMEOUT).header("Accept", "application/json").header("User-Agent", USER_AGENT)
+        .send().await.map_err(reqwest::Error::without_url)?;
     let status = response.status();
     if status == reqwest::StatusCode::NOT_FOUND {
         anyhow::bail!("not found");
@@ -764,19 +776,14 @@ async fn get_json(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
 }
 
 async fn content_size(http: &reqwest::Client, url: &str) -> Option<u64> {
-    if let Ok(response) = http.head(url).timeout(PROBE_TIMEOUT).header("User-Agent", USER_AGENT).send().await
-        && response.status().is_success()
-        && let Some(size) = response.content_length().filter(|n| *n > 0)
-    {
-        return Some(size);
+    let response = http.get(url).timeout(PROBE_TIMEOUT).header("User-Agent", USER_AGENT)
+        .header("Range", "bytes=0-0").header("Accept-Encoding", "identity")
+        .send().await.ok()?.error_for_status().ok()?;
+    if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        return response.headers().get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?
+            .rsplit_once('/')?.1.parse::<u64>().ok().filter(|size| *size > 0);
     }
-    let response = http.get(url).timeout(PROBE_TIMEOUT).header("User-Agent", USER_AGENT).header("Range", "bytes=0-0").header("Accept-Encoding", "identity").send().await.ok()?;
-    if let Some(range) = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok())
-        && let Some(total) = range.rsplit('/').next().and_then(|s| s.trim().parse::<u64>().ok())
-    {
-        return Some(total);
-    }
-    response.content_length().filter(|n| *n > 0)
+    response.content_length().filter(|size| *size > 0)
 }
 
 #[cfg(test)]
