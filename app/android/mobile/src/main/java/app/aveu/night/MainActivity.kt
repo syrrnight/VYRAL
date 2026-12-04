@@ -595,7 +595,7 @@ private fun AveuApp(
     val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
     val baseDensity = LocalDensity.current
     val navigationBarDensity = remember(baseDensity, navigationBarScale) {
-        Density(baseDensity.density * navigationBarScale, baseDensity.fontScale * navigationBarScale)
+        Density(baseDensity.density * navigationBarScale, fontScale = 1f)
     }
     val miniPlayerDensity = remember(baseDensity, miniPlayerScale) {
         Density(baseDensity.density * miniPlayerScale, baseDensity.fontScale * miniPlayerScale)

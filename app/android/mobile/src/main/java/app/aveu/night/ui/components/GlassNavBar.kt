@@ -241,7 +241,7 @@ fun GlassNavBar(
         contentKey = remember(selectedIndex, tabs, contentColor) {
             listOf(selectedIndex, tabs, contentColor)
         },
-        standaloneSurface = false,
+        standaloneSurface = true,
         // Expanded, Search shares the tab pill; collapsed, its tap target stays
         // separate while only the symbol is drawn.
         mergeStandaloneWhenExpanded = true,
