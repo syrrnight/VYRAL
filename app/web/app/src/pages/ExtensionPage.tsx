@@ -131,7 +131,10 @@ export default function ExtensionPage() {
             <a className={settingsUi.inlineLink} href={config.firefoxStoreUrl}>View on Firefox Add-ons</a>
           )}
           <p className={settingsUi.footer}>
-            Use the aveu toolbar button to manage YouTube playback verification. This edition plays without an account.
+            The Firefox Add-ons edition supports guest playback. YouTube Music and Spotify account sign-in are unavailable in this edition.
+          </p>
+          <p className={settingsUi.footer}>
+            Use the aveu toolbar button to manage YouTube playback verification.
           </p>
           <a className={settingsUi.inlineLink} href="/firefox-privacy.html">Firefox add-on privacy</a>
         </div>

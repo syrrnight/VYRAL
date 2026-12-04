@@ -17,6 +17,10 @@ const files = {
   'assets/icon-dark.svg': '../core/brand/icons/aveu-appicon-white-on-black.svg',
   'assets/og-image.png': '../core/brand/banners/website-social-card.png',
   'assets/bricolage.woff2': 'assets/bricolage.woff2',
+  'assets/wallpaper.css': '../core/brand/backgrounds/wallpaper.css',
+  'assets/wallpaper.js': '../core/brand/backgrounds/wallpaper.js',
+  'assets/website-wallpaper.webp': '../core/brand/backgrounds/website-wallpaper.webp',
+  'assets/website-wallpaper.mp4': '../core/brand/backgrounds/website-wallpaper.mp4',
 };
 
 await rm(output, { recursive: true, force: true });

@@ -297,6 +297,7 @@
     font: var(--body);
     color: var(--systemPrimary);
     background-color: var(--pageBG);
+    --wallpaper-veil: rgba(var(--pageBG-rgb), .81);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;

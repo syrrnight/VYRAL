@@ -1,4 +1,5 @@
 import './style.css';
+import '../../lib/page-wallpaper';
 import { hasAttestationConsent, requestAttestationConsent } from '../../lib/amoConsent';
 import {
   BRIDGE_CHANNEL,

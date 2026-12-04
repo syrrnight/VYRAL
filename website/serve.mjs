@@ -16,6 +16,10 @@ const routes = new Map([
   ['/assets/icon-dark.svg', ['../core/brand/icons/aveu-appicon-white-on-black.svg', 'image/svg+xml']],
   ['/assets/og-image.png', ['../core/brand/banners/website-social-card.png', 'image/png']],
   ['/assets/bricolage.woff2', ['./assets/bricolage.woff2', 'font/woff2']],
+  ['/assets/wallpaper.css', ['../core/brand/backgrounds/wallpaper.css', 'text/css; charset=utf-8']],
+  ['/assets/wallpaper.js', ['../core/brand/backgrounds/wallpaper.js', 'text/javascript; charset=utf-8']],
+  ['/assets/website-wallpaper.webp', ['../core/brand/backgrounds/website-wallpaper.webp', 'image/webp']],
+  ['/assets/website-wallpaper.mp4', ['../core/brand/backgrounds/website-wallpaper.mp4', 'video/mp4']],
   ['/downloads/aveu-mobile.apk', ['../app/android/mobile/build/outputs/apk/dev/debug/app-dev-universal-debug.apk', 'application/vnd.android.package-archive', 'aveu-mobile-debug.apk']],
   ['/downloads/aveu-tv.apk', ['../app/android/tv/build/outputs/apk/dev/debug/tv-dev-universal-debug.apk', 'application/vnd.android.package-archive', 'aveu-tv-debug.apk']],
 ]);

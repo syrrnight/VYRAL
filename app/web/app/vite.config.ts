@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, searchForWorkspaceRoot } from 'vite';
 
 // The development extension's id, pinned by its manifest `key`
 // (web/extension/dev-key/). Read at build time so the page can message it.
@@ -51,11 +51,19 @@ export default defineConfig(() => {
     // Emscripten glue breaks under dep pre-bundling, and the worker is a module.
     optimizeDeps: { exclude: ['essentia.js'] },
     worker: { format: 'es' },
+    build: {
+      rolldownOptions: {
+        input: ['index.html', 'firefox-privacy.html'],
+      },
+    },
     server: {
       // The extension's externally_connectable and DNR rules name this origin
       // exactly, so the port must not drift to 5174 when 5173 is busy.
       port: 5173,
       strictPort: true,
+      fs: {
+        allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../../../core/brand/backgrounds/', import.meta.url))],
+      },
     },
   };
 });

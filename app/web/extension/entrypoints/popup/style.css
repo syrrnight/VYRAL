@@ -26,6 +26,7 @@ body {
   font: 400 13px / 16px 'DM Sans', system-ui, sans-serif;
   color: var(--primary);
   background: var(--bg);
+  --wallpaper-veil: color-mix(in srgb, var(--bg) 78%, transparent);
   -webkit-font-smoothing: antialiased;
 }
 

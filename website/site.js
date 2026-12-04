@@ -17,6 +17,36 @@ toggle.addEventListener('click', () => {
 });
 syncTheme();
 
+const topbar = document.querySelector('.topbar');
+const menu = topbar.querySelector('.menu-toggle');
+const narrow = matchMedia('(max-width: 675px)');
+
+function syncTopbar() {
+  const threshold = topbar.hasAttribute('data-compact') ? 8 : 20;
+  topbar.toggleAttribute('data-compact', window.scrollY > threshold);
+}
+function setMenu(open) {
+  topbar.toggleAttribute('data-menu-open', open);
+  menu.setAttribute('aria-expanded', String(open));
+}
+syncTopbar();
+window.addEventListener('scroll', syncTopbar, { passive: true });
+window.addEventListener('pageshow', syncTopbar);
+narrow.addEventListener('change', () => setMenu(false));
+menu.addEventListener('click', () => setMenu(menu.getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('pointerdown', (event) => {
+  if (!topbar.contains(event.target)) setMenu(false);
+});
+topbar.addEventListener('click', (event) => {
+  if (event.target.closest('a')) setMenu(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && topbar.hasAttribute('data-menu-open')) {
+    setMenu(false);
+    menu.focus();
+  }
+});
+
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   for (const link of document.querySelectorAll('[data-local-download]')) {
     fetch(link.href, { method: 'HEAD' }).then((response) => {
@@ -28,7 +58,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
 }
 
 const countFormat = new Intl.NumberFormat(document.documentElement.lang);
-const packageAsset = /^aveu-.+\.(?:apk|dmg|msi|tar\.gz|zip)$/;
+const packageAsset = /^aveu-.+\.(?:apk|dmg|exe|msi|tar\.gz|zip)$/;
 
 function showCount(id, value) {
   const output = document.getElementById(id);
@@ -60,21 +90,19 @@ async function loadDownloadCount() {
   }
 }
 
-async function loadPartyStats() {
+async function loadActiveListeners() {
   try {
-    const response = await fetch('https://aveu.syrrnight.workers.dev/api/stats', { signal: AbortSignal.timeout(8_000) });
-    if (!response.ok) throw new Error('Listen Together stats unavailable');
-    const { connectedListeners, activeRooms } = await response.json();
-    showCount('listener-count', connectedListeners);
-    showCount('room-count', activeRooms);
+    const response = await fetch('https://aveu.syrrnight.workers.dev/api/listeners', { signal: AbortSignal.timeout(8_000) });
+    if (!response.ok) throw new Error('Listening status unavailable');
+    const { listeners } = await response.json();
+    showCount('listener-count', listeners);
   } catch {
     showCount('listener-count', null);
-    showCount('room-count', null);
   }
 }
 
 loadDownloadCount().then((count) => showCount('download-count', count)).catch(() => showCount('download-count', null));
-loadPartyStats();
+loadActiveListeners();
 setInterval(() => {
-  if (!document.hidden) loadPartyStats();
+  if (!document.hidden) loadActiveListeners();
 }, 30_000);

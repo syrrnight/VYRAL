@@ -1,5 +1,6 @@
 import '../popup/style.css';
 import './style.css';
+import '../../lib/page-wallpaper';
 
 // Opened by lyrics.requestPermissions: the browser only shows a permission
 // prompt in answer to a click on one of the extension's own pages.
