@@ -56,7 +56,7 @@ fun SignatureApiEditor(hazeState: HazeState, onDismiss: () -> Unit) {
     }
 
     val remove: () -> Unit = {
-        AppSettings.setSignatureApiUrl("")
+        AppSettings.setSignatureApiUrl(ArtistSignatureRepository.DEFAULT_BASE_URL)
         ArtistSignatureRepository.clear()
         onDismiss()
     }
@@ -85,7 +85,9 @@ fun SignatureApiEditor(hazeState: HazeState, onDismiss: () -> Unit) {
                 onDismiss()
             }
         },
-        onRemove = remove.takeIf { stored.isNotBlank() },
+        onRemove = remove.takeIf {
+            stored.isNotBlank() && stored != ArtistSignatureRepository.DEFAULT_BASE_URL
+        },
         removeLabel = stringResource(R.string.remove),
         onDismiss = onDismiss,
     )

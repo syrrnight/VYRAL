@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import app.aveu.night.BuildConfig
 import app.aveu.night.auth.AuthStore
 import app.aveu.night.data.scrobbling.ScrobbleRetry
+import app.aveu.night.data.canvas.ArtistSignatureRepository
 import app.aveu.night.data.canvas.SpotifyToken
 import app.aveu.night.data.innertube.StreamResolver
 import app.aveu.night.data.lyrics.LyricsSource
@@ -276,6 +277,9 @@ object AppSettings {
      * [app.aveu.night.download.PlaylistSync].
      */
     val downloadLikedSongs = MutableStateFlow(false)
+
+    /** Save tracks automatically once a listen reaches the app's play threshold. */
+    val downloadListenedSongs = MutableStateFlow(false)
 
     /** Whether the active network charges for data. `null` while offline. */
     val meteredConnection = MutableStateFlow<Boolean?>(null)
@@ -632,12 +636,11 @@ object AppSettings {
     }
 
     /**
-     * Secondary artist art: a user-hosted artist-signature API used only when
-     * Apple Music has no title logo. Blank URL means unconfigured and the
-     * lookup is skipped entirely — there is no hosted default.
+     * Secondary artist art: the Aveu signature service is used when Apple Music
+     * has no title logo. A custom compatible endpoint can replace the default.
      */
-    val signatureApiEnabled = MutableStateFlow(false)
-    val signatureApiUrl = MutableStateFlow("")
+    val signatureApiEnabled = MutableStateFlow(true)
+    val signatureApiUrl = MutableStateFlow(ArtistSignatureRepository.DEFAULT_BASE_URL)
 
     /**
      * Blows the player's cover art out to a full-bleed banner running off the
@@ -1060,6 +1063,7 @@ object AppSettings {
         offlineOnlyMode.value = prefs.getBoolean(KEY_OFFLINE_ONLY_MODE, false)
         app.aveu.night.data.Http.setOfflineOnly(offlineOnlyMode.value)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
+        downloadListenedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LISTENED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         automixModelDownloadsEnabled.value = prefs.getBoolean(KEY_AUTOMIX_MODEL_DOWNLOADS, false)
@@ -1162,8 +1166,10 @@ object AppSettings {
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         prioritizeSpotifyCanvas.value = prefs.getBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, false)
         updateEffectiveSpotifyCanvasSettings()
-        signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
-        signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
+        signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, true)
+        signatureApiUrl.value = normalizeSignatureApiUrl(
+            prefs.getString(KEY_SIGNATURE_API_URL, ArtistSignatureRepository.DEFAULT_BASE_URL).orEmpty(),
+        ).ifBlank { ArtistSignatureRepository.DEFAULT_BASE_URL }
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
@@ -1891,9 +1897,9 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SIGNATURE_API_ENABLED, value).apply()
     }
 
-    /** Normalizes (trim + strip trailing slash); blank forgets the provider. */
+    /** Normalizes a custom endpoint; blank restores the Aveu default. */
     fun setSignatureApiUrl(value: String) {
-        val normalized = normalizeSignatureApiUrl(value)
+        val normalized = normalizeSignatureApiUrl(value).ifBlank { ArtistSignatureRepository.DEFAULT_BASE_URL }
         signatureApiUrl.value = normalized
         prefs.edit().putString(KEY_SIGNATURE_API_URL, normalized).apply()
     }
@@ -2070,6 +2076,11 @@ object AppSettings {
     fun setDownloadLikedSongs(value: Boolean) {
         downloadLikedSongs.value = value
         prefs.edit().putBoolean(KEY_DOWNLOAD_LIKED_SONGS, value).apply()
+    }
+
+    fun setDownloadListenedSongs(value: Boolean) {
+        downloadListenedSongs.value = value
+        prefs.edit().putBoolean(KEY_DOWNLOAD_LISTENED_SONGS, value).apply()
     }
 
     fun setLastfmPrimaryArtistOnly(value: Boolean) {
@@ -2500,6 +2511,7 @@ object AppSettings {
     private const val KEY_LOCAL_ONLY_MODE = "local_only_mode"
     private const val KEY_OFFLINE_ONLY_MODE = "offline_only_mode"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
+    private const val KEY_DOWNLOAD_LISTENED_SONGS = "download_listened_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_AUTOMIX_MODEL_DOWNLOADS = "automix_model_downloads_enabled"

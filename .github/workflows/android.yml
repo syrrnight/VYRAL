@@ -7,12 +7,12 @@ on:
         description: App version, without the v prefix
         type: string
         required: true
-        default: '1.0.1'
+        default: '1.1.1'
       build_code:
         description: Android version code
         type: string
         required: true
-        default: '2'
+        default: '10'
   workflow_call:
     inputs:
       version:

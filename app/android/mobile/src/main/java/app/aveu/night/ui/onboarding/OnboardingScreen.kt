@@ -304,6 +304,7 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
     val localOnly by AppSettings.localOnlyMode.collectAsStateWithLifecycle()
     val offlineOnly by AppSettings.offlineOnlyMode.collectAsStateWithLifecycle()
     val keepPlaylistsUpdated by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
+    val downloadListenedSongs by AppSettings.downloadListenedSongs.collectAsStateWithLifecycle()
     val wifiOnly by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val listenTogether by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
     val autoplay by AppSettings.autoplay.collectAsStateWithLifecycle()
@@ -400,6 +401,12 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
             subtitle = stringResource(R.string.onboarding_wifi_downloads_detail),
             checked = wifiOnly,
             onCheckedChange = AppSettings::setWifiOnlyDownloads,
+        )
+        SetupToggle(
+            title = stringResource(R.string.download_listened_songs),
+            subtitle = stringResource(R.string.download_listened_songs_subtitle),
+            checked = downloadListenedSongs,
+            onCheckedChange = AppSettings::setDownloadListenedSongs,
         )
         SetupToggle(
             title = stringResource(R.string.show_listen_together_button),

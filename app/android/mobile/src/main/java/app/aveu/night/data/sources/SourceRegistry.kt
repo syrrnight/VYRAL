@@ -151,11 +151,15 @@ object SourceRegistry {
         val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
         val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
         val defaultAddonMigrationDone = prefs.getBoolean(KEY_DEFAULT_ADDON_V1, false)
+        val suppliedAddonPackMigrationDone = prefs.getBoolean(KEY_SUPPLIED_ADDON_PACK_V1, false)
+        val legacyHiResMigrationDone = prefs.getBoolean(KEY_LEGACY_HIRES_MIGRATION_V1, false)
         val retiredDefaultAddonMigrationDone = prefs.getBoolean(KEY_REMOVE_RETIRED_DEFAULT_ADDON_V2, false)
         val after = sourcesForInit(
             stored,
             forceJioSaavnOff = !jioOptInMigrationDone,
             seedDefaultAddon = !defaultAddonMigrationDone,
+            seedSuppliedAddonPack = !suppliedAddonPackMigrationDone,
+            migrateLegacyHiResDefault = !legacyHiResMigrationDone,
             removeRetiredDefaultAddon = !retiredDefaultAddonMigrationDone,
         )
 
@@ -163,11 +167,15 @@ object SourceRegistry {
         // edit, so a restart cannot mark a migration complete before its source
         // list has been persisted.
         publish(after, persist = false)
-        if (after != stored || !jioOptInMigrationDone || !defaultAddonMigrationDone || !retiredDefaultAddonMigrationDone) {
+        if (after != stored || !jioOptInMigrationDone || !defaultAddonMigrationDone ||
+            !suppliedAddonPackMigrationDone || !legacyHiResMigrationDone || !retiredDefaultAddonMigrationDone
+        ) {
             prefs.edit()
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
                 .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
                 .putBoolean(KEY_DEFAULT_ADDON_V1, true)
+                .putBoolean(KEY_SUPPLIED_ADDON_PACK_V1, true)
+                .putBoolean(KEY_LEGACY_HIRES_MIGRATION_V1, true)
                 .putBoolean(KEY_REMOVE_RETIRED_DEFAULT_ADDON_V2, true)
                 .apply()
         }
@@ -185,6 +193,8 @@ object SourceRegistry {
         stored: List<SourceConfig>,
         forceJioSaavnOff: Boolean,
         seedDefaultAddon: Boolean = false,
+        seedSuppliedAddonPack: Boolean = false,
+        migrateLegacyHiResDefault: Boolean = false,
         removeRetiredDefaultAddon: Boolean = false,
         retiredDefaultUrlSha256: String = RETIRED_DEFAULT_ADDON_URL_SHA256,
     ): List<SourceConfig> {
@@ -198,19 +208,49 @@ object SourceRegistry {
             }
         } else stored
 
+        val upgradedHiResDefault = if (migrateLegacyHiResDefault) {
+            withoutRetiredDefaultAddon.map { config ->
+                if (config.kind == SourceKind.ADDON &&
+                    canonicalUrlSha256(config.baseUrl) == LEGACY_HIRES_DEFAULT_URL_SHA256
+                ) {
+                    config.copy(
+                        label = "aveu Multi-Source Hi-Res",
+                        baseUrl = MULTI_SOURCE_HIRES_URL,
+                        qualityOptions = emptyList(),
+                        pickedQuality = null,
+                        aveuAuth = false,
+                        requiresDifferentClientAuth = false,
+                    )
+                } else config
+            }
+        } else withoutRetiredDefaultAddon
+
         // Seeded rather than persisted-on-first-write, so a build adding a new
         // built-in kind picks it up for existing installs too. SourceConfig's
         // default is the policy: JioSaavn off, YouTube on.
         val withDefaultAddons = if (seedDefaultAddon) {
             val missing = DEFAULT_ADDONS.filterNot { candidate ->
-                withoutRetiredDefaultAddon.any { current ->
+                upgradedHiResDefault.any { current ->
                     current.kind == SourceKind.ADDON && canonicalUrl(current.baseUrl) == candidate.baseUrl
                 }
             }
-            withoutRetiredDefaultAddon + missing
-        } else withoutRetiredDefaultAddon
+            upgradedHiResDefault + missing
+        } else upgradedHiResDefault
 
-        val seeded = withDefaultAddons + BUILT_IN_KINDS
+        val withSuppliedAddonPack = if (seedSuppliedAddonPack) {
+            val missing = SUPPLIED_ADDONS.filterNot { candidate ->
+                withDefaultAddons.any { current ->
+                    current.kind == SourceKind.ADDON && (
+                        current.id == candidate.id ||
+                            (candidate.baseUrl.isBlank() && current.label == candidate.label) ||
+                            (candidate.baseUrl.isNotBlank() && canonicalUrl(current.baseUrl) == canonicalUrl(candidate.baseUrl))
+                    )
+                }
+            }
+            withDefaultAddons + missing
+        } else withDefaultAddons
+
+        val seeded = withSuppliedAddonPack + BUILT_IN_KINDS
             .filter { kind -> stored.none { it.kind == kind } }
             .map { SourceConfig(kind = it) }
 
@@ -682,10 +722,52 @@ object SourceRegistry {
 
     private val DEFAULT_ADDONS = listOf(
         SourceConfig(
+            id = "db832a58-31bb-42e4-bc76-9283653e2920",
             kind = SourceKind.ADDON,
-            label = "aveu Lossless",
-            baseUrl = "https://fakeoomblues-addon-vercel.vercel.app",
+            label = "aveu Multi-Source Hi-Res",
+            baseUrl = MULTI_SOURCE_HIRES_URL,
             enabled = true,
+            allowDownloads = true,
+        ),
+    )
+
+    private val SUPPLIED_ADDONS = listOf(
+        SourceConfig(
+            id = "db832a58-31bb-42e4-bc76-9283653e2920",
+            kind = SourceKind.ADDON,
+            label = "aveu Multi-Source Hi-Res",
+            baseUrl = MULTI_SOURCE_HIRES_URL,
+            enabled = true,
+            allowDownloads = true,
+        ),
+        SourceConfig(
+            id = "d41658db-301a-445a-bf0b-4ee3830110dc",
+            kind = SourceKind.ADDON,
+            label = "aveu Internet Archive FLAC",
+            baseUrl = "https://aveu-archive-flac.syrrnight.workers.dev",
+            enabled = true,
+            allowDownloads = true,
+        ),
+        SourceConfig(
+            id = "5d376830-87c2-4b96-9709-1b79bc9282d8",
+            kind = SourceKind.ADDON,
+            label = "aveu Telegram Music",
+            enabled = true,
+            allowDownloads = true,
+        ),
+        SourceConfig(
+            id = "33692e74-5f57-49b5-a553-6ce233c80ead",
+            kind = SourceKind.ADDON,
+            label = "aveu FLAC Streams",
+            baseUrl = "https://aveu-flac-streams.syrrnight.workers.dev",
+            enabled = true,
+            allowDownloads = true,
+        ),
+        SourceConfig(
+            id = "06a862bb-8f67-43b0-a330-1249d46792d8",
+            kind = SourceKind.ADDON,
+            label = "aveu Self-Hosted Library",
+            enabled = false,
             allowDownloads = true,
         ),
     )
@@ -695,9 +777,13 @@ object SourceRegistry {
     private const val KEY_JIOSAAVN_OPT_IN_V1 = "jiosaavn_opt_in_v1"
     /** One-shot seed: users may remove the recommended addon without it returning. */
     private const val KEY_DEFAULT_ADDON_V1 = "default_addon_v1"
+    private const val KEY_SUPPLIED_ADDON_PACK_V1 = "supplied_addon_pack_v1"
+    private const val KEY_LEGACY_HIRES_MIGRATION_V1 = "legacy_hires_migration_v1"
     private const val KEY_REMOVE_RETIRED_DEFAULT_ADDON_V2 = "remove_retired_default_addon_v2"
     private const val RETIRED_DEFAULT_ADDON_LABEL = "aveu Hi-Res"
     private const val RETIRED_DEFAULT_ADDON_URL_SHA256 = "1bc885882676e4a8945fa8f7fd8b1c0d96f363f80b96537a3a07650f26c3e437"
+    private const val LEGACY_HIRES_DEFAULT_URL_SHA256 = "e026335645ccae8b3654961acd4a0e3d6fe188de8d7413baf2d2238ffd9685b9"
+    private const val MULTI_SOURCE_HIRES_URL = "https://aveu-multi-source-hires.syrrnight.workers.dev"
     private const val PREFIX = "src:"
     private const val SEPARATOR = "::"
 }

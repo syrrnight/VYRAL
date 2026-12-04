@@ -7305,7 +7305,11 @@ class PlaybackService : MediaLibraryService() {
                     // that ticks exactly while audio is coming out, which is what
                     // makes it the right place to count from.
                     player.currentMediaItem?.toSong()?.let {
-                        ListeningRecorder.onSample(it, player.duration)
+                        if (ListeningRecorder.onSample(it, player.duration) &&
+                            AppSettings.downloadListenedSongs.value && it.localUri == null
+                        ) {
+                            Downloads.enqueue(this@PlaybackService, it, "Listening history")
+                        }
                     }
                     // Only two primitive preference values. Queue JSON is
                     // written from onTimelineChanged, never from this loop.
@@ -7332,7 +7336,11 @@ class PlaybackService : MediaLibraryService() {
                         player?.currentMediaItem?.toSong()?.let {
                             val length = castPlayback.durationMs.takeIf { d -> d != C.TIME_UNSET && d > 0 }
                                 ?: (player?.duration ?: 0L)
-                            ListeningRecorder.onSample(it, length)
+                            if (ListeningRecorder.onSample(it, length) &&
+                                AppSettings.downloadListenedSongs.value && it.localUri == null
+                            ) {
+                                Downloads.enqueue(this@PlaybackService, it, "Listening history")
+                            }
                         }
                     } else if (remoteSampling) {
                         // Paused on the speaker: close the gap like a local pause does.

@@ -87,6 +87,7 @@ fun TvSettingsScreen(
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
     val shareListening by LiveListening.enabled.collectAsState()
     val hideAiMusic by AppSettings.hideAiMusic.collectAsState()
+    val downloadListenedSongs by AppSettings.downloadListenedSongs.collectAsState()
     val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsState()
 
     val automix by AppSettings.smartFadeEnabled.collectAsState()
@@ -457,6 +458,17 @@ fun TvSettingsScreen(
             }
 
             item { TvListHeader("Miscellaneous") }
+            item {
+                val title = stringResource(R.string.download_listened_songs)
+                val subtitle = stringResource(R.string.download_listened_songs_subtitle)
+                TvListRow(
+                    title = title,
+                    leadingIcon = SfIcons.Download,
+                    value = onOff(downloadListenedSongs),
+                    onFocused = { blurb = subtitle },
+                    onClick = { AppSettings.setDownloadListenedSongs(!downloadListenedSongs) },
+                )
+            }
             item {
                 val title = stringResource(R.string.hide_ai_music)
                 val subtitle = stringResource(R.string.hide_ai_music_subtitle)

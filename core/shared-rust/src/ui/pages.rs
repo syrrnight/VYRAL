@@ -4156,6 +4156,14 @@ pub(super) fn settings_updates(app: &mut App, ui: &mut Ui) {
     settings_card(ui, |ui| {
         setting_row(
             ui,
+            "Automatically download listened songs",
+            Some("Save each song after a qualifying listen. Older songs remain available to download from Listening History."),
+            |ui| {
+                toggle(ui, &mut app.download_listened_songs, "Automatically download listened songs");
+            },
+        );
+        setting_row(
+            ui,
             "Offline Only",
             Some(
                 "Block network requests, play downloads and media in your selected folder, and keep library changes on this device until you turn it off.",
@@ -5141,7 +5149,7 @@ fn settings_artists(app: &mut App, ui: &mut Ui) {
             ui,
             "Signature service",
             Some(
-                "A link to your own signature API. Artists get their handwritten signature, with “Signed by …” above it — beside About when Apple also letters them a wordmark; without a signature, their name is set in type.",
+                "Aveu’s artist signature service is used by default. You can replace it with another compatible endpoint.",
             ),
             |_| {},
         );
@@ -5152,7 +5160,7 @@ fn settings_artists(app: &mut App, ui: &mut Ui) {
             "Link",
             &mut app.signature_api,
             false,
-            "https://your-signature-service.example",
+            crate::artist_signature::DEFAULT_ENDPOINT,
         )
         .changed()
         {

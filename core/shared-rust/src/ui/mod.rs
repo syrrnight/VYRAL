@@ -389,6 +389,8 @@ pub struct App {
     local_only: bool,
     offline_only: bool,
     pub(super) hide_ai_music: bool,
+    download_listened_songs: bool,
+    listened_downloads: HashSet<String>,
     local_library: local_library::LocalLibrary,
     local_sync_inflight: Option<crate::model::PendingLibraryChange>,
     playlist_sync_inflight: Option<(String, u64)>,
@@ -584,6 +586,7 @@ impl App {
         let get = |k: &str| storage.and_then(|s| s.get_string(k));
         let offline_only = get("offline_only_mode").is_some_and(|v| v == "1");
         let hide_ai_music = get("hide_ai_music").is_none_or(|v| v == "1");
+        let download_listened_songs = get("download_listened_songs").is_some_and(|v| v == "1");
         backend.set_offline_only(offline_only);
         crate::ytm::set_hide_ai_music(hide_ai_music);
         titlebar::set_mac(get("window_buttons").is_some_and(|v| v == "mac"));
@@ -619,18 +622,35 @@ impl App {
         );
         backend.set_high_quality(get("high_quality").is_none_or(|v| v == "1"));
         let hires_source = get("hires_source").unwrap_or_default();
-        let mut hires_sources: Vec<String> = hires_source
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let legacy_hires_endpoint = "https://fakeoomblues-addon-vercel.vercel.app";
+        let mut hires_sources: Vec<String> = Vec::new();
+        for source in hires_source.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let normalized = crate::hires::normalize_base(source);
+            let source = if normalized == legacy_hires_endpoint {
+                crate::hires::DEFAULT_ADDON
+            } else {
+                source
+            };
+            if !hires_sources.iter().any(|existing| existing == source) {
+                hires_sources.push(source.to_owned());
+            }
+        }
         if get("hires_default_initialized").is_none()
             && !hires_sources
                 .iter()
                 .any(|url| crate::hires::normalize_base(url) == crate::hires::DEFAULT_ADDON)
         {
             hires_sources.push(crate::hires::DEFAULT_ADDON.to_owned());
+        }
+        if get("hires_addon_pack_v1").is_none() {
+            for addon in crate::hires::DEFAULT_ADDONS {
+                if !hires_sources
+                    .iter()
+                    .any(|url| crate::hires::normalize_base(url) == *addon)
+                {
+                    hires_sources.push((*addon).to_owned());
+                }
+            }
         }
         backend.set_hires_source(&hires_sources.join("\n"));
         let prefer_atmos = get("prefer_atmos").is_none_or(|v| v == "1");
@@ -725,6 +745,8 @@ impl App {
             local_only: get("local_only_mode").is_none_or(|v| v == "1"),
             offline_only,
             hide_ai_music,
+            download_listened_songs,
+            listened_downloads: HashSet::new(),
             local_library,
             local_sync_inflight: None,
             playlist_sync_inflight: None,
@@ -848,7 +870,9 @@ impl App {
             apple_missed: Default::default(),
             apple_motion: Default::default(),
             apple_waiting: Default::default(),
-            signature_api: get("signature_api").unwrap_or_default(),
+            signature_api: get("signature_api")
+                .filter(|url| !url.trim().is_empty())
+                .unwrap_or_else(|| crate::artist_signature::DEFAULT_ENDPOINT.to_owned()),
             signature_tex: Default::default(),
             signature_images: Default::default(),
             signature_missed: Default::default(),
@@ -1575,13 +1599,22 @@ impl eframe::App for App {
                     .map(|seconds| u64::from(seconds) * 1000)
             })
             .unwrap_or(0);
-        self.replay_stats.tick(
+        if let Some(track) = self.replay_stats.tick(
             replay_track,
             self.generation,
             self.audio.status.position().as_millis() as u64,
             replay_duration_ms,
             self.playing() && !self.buffering,
-        );
+        ) && self.download_listened_songs
+            && !track.id.starts_with("file:")
+            && crate::downloads::path(&track.id).is_none()
+            && self.listened_downloads.insert(track.id.clone())
+        {
+            self.backend.request(crate::backend::Req::Download {
+                track,
+                for_video: None,
+            });
+        }
         jam::tick(self);
         jam::dev_script(self, ctx, now);
         if self.page_changed < 0.0 {
@@ -2042,12 +2075,14 @@ impl eframe::App for App {
         storage.set_string("local_only_mode", b(self.local_only));
         storage.set_string("offline_only_mode", b(self.offline_only));
         storage.set_string("hide_ai_music", b(self.hide_ai_music));
+        storage.set_string("download_listened_songs", b(self.download_listened_songs));
         self.local_library.save(self.backend.data_dir());
         self.replay_stats.flush();
         storage.set_string("reactive_bg", b(self.reactive_bg));
         storage.set_string("signature_api", self.signature_api.clone());
         storage.set_string("hires_source", self.hires_sources.join("\n"));
         storage.set_string("hires_default_initialized", b(true));
+        storage.set_string("hires_addon_pack_v1", b(true));
         storage.set_string("prefer_atmos", b(self.prefer_atmos));
         storage.set_string("sponsorblock", b(self.sponsorblock));
         storage.set_string("crossfade", b(self.crossfade));

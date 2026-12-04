@@ -39,8 +39,8 @@ buildscript {
  * release tag's alone.
  */
 val releaseVersion = providers.gradleProperty("aveuReleaseVersion")
-extra["aveuVersionCode"] = providers.gradleProperty("aveuReleaseBuildCode").map(String::toInt).getOrElse(2)
-extra["aveuVersionName"] = releaseVersion.getOrElse("1.0.1")
+extra["aveuVersionCode"] = providers.gradleProperty("aveuReleaseBuildCode").map(String::toInt).getOrElse(10)
+extra["aveuVersionName"] = releaseVersion.getOrElse("1.1.1")
 
 // Set this for local sideload builds. An explicit release version already includes any suffix.
 val localBetaSuffix = ""

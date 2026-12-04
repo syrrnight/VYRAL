@@ -42,7 +42,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.media3.session.MediaController
+import app.aveu.night.download.Downloads
 import app.aveu.night.data.YtMusicRepository
 import app.aveu.night.data.model.BrowseType
 import app.aveu.night.data.model.LikeStatus
@@ -55,6 +57,7 @@ import app.aveu.night.playback.commitRadioQueue
 import app.aveu.night.playback.playSongs
 import app.aveu.night.playback.toMediaItem
 import app.aveu.night.ui.MainViewModel
+import app.aveu.night.ui.icons.SfIcons
 import app.aveu.night.ui.tv.components.TvActivityIndicator
 import app.aveu.night.ui.tv.components.TvArtwork
 import app.aveu.night.ui.tv.components.TvDialog
@@ -118,6 +121,7 @@ fun TvSongActionMenuDialog(
     val sleepDeadline by SleepTimer.deadline.collectAsState()
     val sleepAfterTrack by SleepTimer.afterTrack.collectAsState()
     val nerdStats by AppSettings.showNerdStats.collectAsState()
+    val context = LocalContext.current
 
     when (sheet) {
         SongSheet.Playlist -> {
@@ -198,6 +202,18 @@ fun TvSongActionMenuDialog(
                     trailingIcon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     onClick = { sheet = SongSheet.Playlist },
                 )
+            }
+            if (song.localUri == null) {
+                item {
+                    TvListRow(
+                        title = "Download",
+                        leadingIcon = SfIcons.Download,
+                        onClick = {
+                            Downloads.enqueue(context, song, "Listening history")
+                            onDismiss()
+                        },
+                    )
+                }
             }
             if (onOpenAlbum != null) {
                 item {

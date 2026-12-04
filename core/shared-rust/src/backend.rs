@@ -970,8 +970,17 @@ impl Backend {
         let albums: Vec<_> = shelves.iter().flat_map(|s| match &s.kind { model::ShelfKind::Cards(c) => c.as_slice(), _ => &[] }).chain(new.iter())
             .filter_map(|c| if let Target::Album(id) = &c.target { Some(id.clone()) } else { None }).take(3).collect();
         let fresh = futures_util::future::join_all(albums.iter().map(|id| ytm::album(api, id))).await;
+        let fresh_by_album: Vec<Vec<Track>> = fresh.into_iter().filter_map(Result::ok)
+            .map(|album| album.tracks.into_iter().take(24).collect()).collect();
         let mut seen = std::collections::HashSet::new();
-        let fresh_tracks = fresh.into_iter().filter_map(Result::ok).flat_map(|a| a.tracks.into_iter().take(24)).filter(|t| seen.insert(t.id.clone())).collect();
+        let mut fresh_tracks = Vec::new();
+        for index in 0..fresh_by_album.iter().map(Vec::len).max().unwrap_or(0) {
+            for album_tracks in &fresh_by_album {
+                if let Some(track) = album_tracks.get(index).filter(|track| seen.insert(track.id.clone())) {
+                    fresh_tracks.push(track.clone());
+                }
+            }
+        }
         Ok(Resp::Explore(Explore {
             shelves,
             new_albums: popular_new_albums(&new, &charts.artists, preferred_artists),

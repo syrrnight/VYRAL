@@ -12,13 +12,13 @@ import java.net.URLEncoder
 import java.util.Locale
 
 /**
- * A handwritten signature image for an artist, served by a user-configured
- * artist-signature API (see https://github.com/itsmeadarsh2008/artist-signature).
+ * A handwritten signature image for an artist, served by the aveu signature
+ * service or a user-configured compatible endpoint.
  *
  * Secondary to [AppleArtistArt.logoUrl]: Apple's title logo is typeset artwork
  * for the artist's name, while this is ink — a panoramic strip that reads best
  * small and centered rather than as a name replacement. Null when the provider
- * is unconfigured, the artist has no signature, or the name is ambiguous
+ * is disabled, the artist has no signature, or the name is ambiguous
  * (the API returns `matches[]` instead of guessing).
  *
  * [imageUrl] is the served mirror URL when present, else the upstream
@@ -42,6 +42,7 @@ object ArtistSignatureRepository {
     private const val TAG = "ArtistSignature"
     private const val CACHE_SIZE = 64
     const val MAX_BASE_URL_LENGTH = 500
+    const val DEFAULT_BASE_URL = "https://aveu-artist-signatures.syrrnight.workers.dev"
 
     private class Entry(val signature: ArtistSignature?)
 
@@ -61,12 +62,12 @@ object ArtistSignatureRepository {
 
     /** Only http(s) URLs are ever requested. Blank never is. */
     fun isValidBaseUrl(baseUrl: String): Boolean {
-        val base = normalizeBaseUrl(baseUrl)
+        val base = normalizeBaseUrl(baseUrl).ifBlank { DEFAULT_BASE_URL }
         if (base.isEmpty()) return false
         return base.startsWith("http://") || base.startsWith("https://")
     }
 
-    /** Effective base, or null when the provider is off/unconfigured. */
+    /** Effective base, or null when the provider is disabled. */
     fun effectiveBaseUrl(enabled: Boolean, baseUrl: String): String? {
         if (!enabled) return null
         val base = normalizeBaseUrl(baseUrl)

@@ -301,6 +301,7 @@ fun SettingsScreen(
     val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadLikedSongs by AppSettings.downloadLikedSongs.collectAsStateWithLifecycle()
+    val downloadListenedSongs by AppSettings.downloadListenedSongs.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
@@ -1770,6 +1771,21 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val downloadListenedTitle = stringResource(R.string.download_listened_songs)
+            row(downloadListenedTitle, "listening history", "automatic downloads", "offline") {
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = downloadListenedTitle,
+                    subtitle = stringResource(R.string.download_listened_songs_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = downloadListenedSongs,
+                            onCheckedChange = AppSettings::setDownloadListenedSongs,
+                        )
+                    },
+                    onClick = { AppSettings.setDownloadListenedSongs(!downloadListenedSongs) },
+                )
+            }
             val hideAiMusicTitle = stringResource(R.string.hide_ai_music)
             row(hideAiMusicTitle, "ai", "generated", "artificial intelligence", "music") {
                 SettingsRow(

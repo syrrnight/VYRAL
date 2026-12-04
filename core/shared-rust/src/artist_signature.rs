@@ -1,6 +1,8 @@
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
+pub const DEFAULT_ENDPOINT: &str = "https://aveu-artist-signatures.syrrnight.workers.dev";
+
 pub struct Signature {
     pub width: usize,
     pub height: usize,

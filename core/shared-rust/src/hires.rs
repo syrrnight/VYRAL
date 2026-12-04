@@ -6,7 +6,12 @@ use serde_json::Value;
 use crate::stream::Format;
 
 pub const USER_AGENT: &str = concat!("aveu/v", env!("CARGO_PKG_VERSION"));
-pub const DEFAULT_ADDON: &str = "https://fakeoomblues-addon-vercel.vercel.app";
+pub const DEFAULT_ADDON: &str = "https://aveu-multi-source-hires.syrrnight.workers.dev";
+pub const DEFAULT_ADDONS: &[&str] = &[
+    DEFAULT_ADDON,
+    "https://aveu-archive-flac.syrrnight.workers.dev",
+    "https://aveu-flac-streams.syrrnight.workers.dev",
+];
 const TIER: &str = "LOSSLESS";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);

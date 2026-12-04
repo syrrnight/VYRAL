@@ -615,10 +615,10 @@ class SourcesTest {
         )
         val addons = seeded.filter { it.kind == SourceKind.ADDON }
         assertEquals(
-            listOf("https://fakeoomblues-addon-vercel.vercel.app"),
+            listOf("https://aveu-multi-source-hires.syrrnight.workers.dev"),
             addons.map { it.baseUrl },
         )
-        assertEquals("aveu Lossless", addons.single().label)
+        assertEquals("aveu Multi-Source Hi-Res", addons.single().label)
         assertTrue(addons.single().enabled)
 
         // Once the one-time migration has run, a removed default is not

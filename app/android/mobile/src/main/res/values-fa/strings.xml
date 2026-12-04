@@ -153,4 +153,6 @@
   <string name="update_build_not_newer">شمارهٔ ساخت این نسخه قدیمی‌تر یا برابر با نسخهٔ نصب‌شده است.</string>
     <string name="share_listening_status">اشتراک‌گذاری وضعیت پخش</string>
     <string name="share_listening_status_detail">هنگام پخش موسیقی، این پخش‌کننده را در شمارش عمومی شنوندگان آنلاین aveu لحاظ کنید.</string>
+  <string name="download_listened_songs">دانلود خودکار آهنگ‌های شنیده‌شده</string>
+  <string name="download_listened_songs_subtitle">پس از یک بار شنیدن کامل، هر آهنگ را ذخیره کنید. آهنگ‌های قبلی را می‌توانید از تاریخچهٔ شنیدن دانلود کنید.</string>
 </resources>

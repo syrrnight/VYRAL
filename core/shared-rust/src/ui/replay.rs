@@ -173,13 +173,13 @@ impl ReplayStats {
         position_ms: u64,
         duration_ms: u64,
         playing: bool,
-    ) {
+    ) -> Option<Track> {
         let now = Instant::now();
         let track = track.filter(|track| playing && !track.id.is_empty());
         let Some(track) = track else {
             self.sample = None;
             self.flush_if_due(now);
-            return;
+            return None;
         };
 
         let Some(sample) = &mut self.sample else {
@@ -192,7 +192,7 @@ impl ReplayStats {
                 counted_play: false,
             });
             self.flush_if_due(now);
-            return;
+            return None;
         };
         if sample.id != track.id || sample.generation != generation {
             self.sample = Some(Sample {
@@ -204,7 +204,7 @@ impl ReplayStats {
                 counted_play: false,
             });
             self.flush_if_due(now);
-            return;
+            return None;
         }
 
         let elapsed_ms = now
@@ -230,8 +230,13 @@ impl ReplayStats {
                 sample.counted_play = true;
             }
             self.record(&track, listened_ms, counted_play);
+            if counted_play {
+                self.flush_if_due(now);
+                return Some(track);
+            }
         }
         self.flush_if_due(now);
+        None
     }
 
     fn record(&mut self, track: &Track, listened_ms: u64, counted_play: bool) {

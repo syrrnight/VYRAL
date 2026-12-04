@@ -106,8 +106,12 @@ object YtMusicRepository {
             check(shelves.isNotEmpty()) { "Explore couldn't load. Try again." }
             val albums = shelves.flatMap(HomeShelf::items).mapNotNull(ShelfItem::browseId)
                 .filter { it.startsWith("MPRE") }.distinct().take(3)
-            val songs = albums.map { id -> async { browseSongs(id).getOrNull()?.songs.orEmpty() } }.awaitAll()
-                .flatten().distinctBy(Song::videoId).take(72)
+            val songsByAlbum = albums.map { id -> async { browseSongs(id).getOrNull()?.songs.orEmpty() } }.awaitAll()
+            val songs = buildList {
+                repeat(songsByAlbum.maxOfOrNull { it.size } ?: 0) { index ->
+                    songsByAlbum.forEach { albumSongs -> albumSongs.getOrNull(index)?.let(::add) }
+                }
+            }.distinctBy(Song::videoId).take(72)
             val tracks = songs.map { song -> ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null) }
             (if (tracks.isEmpty()) shelves else listOf(HomeShelf("Fresh tracks", tracks, layout = app.aveu.night.data.model.ShelfLayout.LIST)) + shelves)
                 .withoutDuplicateSongs()

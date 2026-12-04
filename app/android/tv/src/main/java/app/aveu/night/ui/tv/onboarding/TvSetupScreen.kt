@@ -251,6 +251,7 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
     val automix by AppSettings.smartFadeEnabled.collectAsState()
     val spatial by TvSettings.spatialAudioEnabled.collectAsState()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
+    val downloadListenedSongs by AppSettings.downloadListenedSongs.collectAsState()
     val shareListening by LiveListening.enabled.collectAsState()
     val updateScope = rememberCoroutineScope()
 
@@ -285,6 +286,12 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
                         TvSettings.setSpatialAudioEnabled(!spatial)
                         TvSpatialAudioEngine.setEnabled(!spatial)
                     },
+                )
+                TvListRow(
+                    title = stringResource(R.string.download_listened_songs),
+                    subtitle = stringResource(R.string.download_listened_songs_subtitle),
+                    value = if (downloadListenedSongs) "On" else "Off",
+                    onClick = { AppSettings.setDownloadListenedSongs(!downloadListenedSongs) },
                 )
                 TvListRow(
                     title = stringResource(R.string.share_listening_status),

@@ -57,7 +57,7 @@ object ListeningRecorder {
      * clear the thirty-second floor to count as a play.
      */
     @Synchronized
-    fun onSample(song: Song, durationMs: Long) {
+    fun onSample(song: Song, durationMs: Long): Boolean {
         val now = System.currentTimeMillis()
         if (song.videoId != currentId) {
             // A new track anchors the clock and contributes nothing yet — see
@@ -66,11 +66,11 @@ object ListeningRecorder {
             lastSampleAt = now
             playedThisTrack = 0L
             playCounted = false
-            return
+            return false
         }
         val step = (now - lastSampleAt).coerceIn(0L, MAX_STEP_MS)
         lastSampleAt = now
-        if (step <= 0L) return
+        if (step <= 0L) return false
         playedThisTrack += step
 
         val length = durationMs.takeIf { it > 0 } ?: song.durationMillis()
@@ -88,6 +88,7 @@ object ListeningRecorder {
             samplesSinceFlush = 0
             ListeningStats.flush()
         }
+        return counts
     }
 
     /**
