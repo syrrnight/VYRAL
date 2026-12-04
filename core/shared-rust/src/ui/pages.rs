@@ -379,19 +379,18 @@ fn select_pill(ui: &mut Ui, sel: &mut Selection, page: &Page) {
     }
 }
 
-fn selectable<'a>(app: &'a App, page: &Page) -> Option<(&'a [Track], bool)> {
+fn selectable<'a>(app: &'a App, page: &Page) -> Option<(std::borrow::Cow<'a, [Track]>, bool)> {
     match page {
         Page::Album(id) | Page::Playlist(id) => app.opened(id).map(|o| &o.c).map(|c| {
             (
-                c.tracks.as_slice(),
+                std::borrow::Cow::Borrowed(c.tracks.as_slice()),
                 (app.logged_in || app.local_playlist(id).is_some()) && c.owned && !c.is_album,
             )
         }),
-        Page::Library(LibTab::Songs) => app
-            .opened(super::LIKED_MUSIC)
-            .map(|o| (o.c.tracks.as_slice(), false)),
-        Page::Library(LibTab::History) => app.history.as_deref().map(|h| (h, false)),
-        Page::Library(LibTab::Uploads) => app.uploads.as_deref().map(|u| (u, false)),
+        Page::Library(LibTab::Overview | LibTab::Songs) => Some((library_liked_tracks(app).into(), false)),
+        Page::Library(LibTab::LocalMusic) => app.local_music.as_deref().map(|tracks| (tracks.into(), false)),
+        Page::Library(LibTab::History) => app.history.as_deref().map(|tracks| (tracks.into(), false)),
+        Page::Library(LibTab::Uploads) => app.uploads.as_deref().map(|tracks| (tracks.into(), false)),
         _ => None,
     }
 }
@@ -1333,6 +1332,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let px = (232.0 * ui.ctx().pixels_per_point()).round().max(256.0) as u32;
     let sprite = app.album_canvas(ui.ctx(), &release, &artist, px);
     let local_playlist = app.local_playlist(id).is_some();
+    let downloaded = crate::downloads::original_collection_id(id).is_some();
     let Some(o) = app.lists.get(id) else { return };
     let (c, more) = (&o.c, app.receiving(id));
     let (account, profile) = app.library_scope();
@@ -1413,7 +1413,9 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 .local_library
                 .collection_saved(id, account.as_deref(), profile.as_deref())
                 .unwrap_or(remote_saved);
-            let save_id = if is_album {
+            let save_id = if downloaded {
+                None
+            } else if is_album {
                 c.save_id.clone()
             } else {
                 (!c.owned).then(|| id.to_owned())
@@ -1429,7 +1431,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                     super::shuffle(&mut t);
                     acts.push(Action::Play(t, 0));
                 }
-                if !tracks.is_empty()
+                if !downloaded && !tracks.is_empty()
                     && circle_action(ui, CircleGlyph::Char(icon::DOWNLOAD), "Download", false)
                         .clicked()
                 {
@@ -1889,77 +1891,487 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     }
 }
 
-fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
-    page_title(ui, "Library");
-    if pill(ui, "Open Replay", None, false).clicked() {
-        app.replay_story = None;
-        app.go(Page::Replay);
+const LIBRARY_PREVIEW_CARDS: usize = 5;
+const LIBRARY_CARD_WIDTH: f32 = 150.0;
+const LIBRARY_CARD_GAP: f32 = 16.0;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum LibrarySort {
+    #[default]
+    Default,
+    TitleAsc,
+    TitleDesc,
+}
+
+impl LibrarySort {
+    pub(super) fn from_storage(value: Option<&str>) -> Self {
+        match value {
+            Some("title-asc") => Self::TitleAsc,
+            Some("title-desc") => Self::TitleDesc,
+            _ => Self::Default,
+        }
     }
+
+    pub(super) fn storage_key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::TitleAsc => "title-asc",
+            Self::TitleDesc => "title-desc",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Default",
+            Self::TitleAsc => "Title A–Z",
+            Self::TitleDesc => "Title Z–A",
+        }
+    }
+
+    fn apply(self, cards: &mut [Card]) {
+        match self {
+            Self::Default => {}
+            Self::TitleAsc => cards.sort_by_cached_key(|card| card.title.to_lowercase()),
+            Self::TitleDesc => {
+                cards.sort_by_cached_key(|card| std::cmp::Reverse(card.title.to_lowercase()))
+            }
+        }
+    }
+}
+
+fn library_title(tab: LibTab) -> &'static str {
+    match tab {
+        LibTab::Overview => "Library",
+        LibTab::OnDevice => "On this device",
+        LibTab::LocalMusic => "Local Music",
+        LibTab::Playlists => "Playlists",
+        LibTab::Songs => "Liked songs",
+        LibTab::Albums => "Albums",
+        LibTab::Artists => "Artists",
+        LibTab::History => "Listening history",
+        LibTab::Uploads => "Uploads",
+    }
+}
+
+fn library_search_field(app: &mut App, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        let clear = !app.library_search.is_empty();
+        let width = (ui.available_width() - if clear { 76.0 } else { 0.0 }).clamp(80.0, 400.0);
+        ui.add_sized(
+            vec2(width, 35.0),
+            egui::TextEdit::singleline(&mut app.library_search)
+                .hint_text("Search your library")
+                .margin(vec2(12.0, 8.0)),
+        );
+        if clear && pill(ui, "Clear", Some(icon::X), false).clicked() {
+            app.library_search.clear();
+        }
+    });
+}
+
+fn library_folder(app: &mut App, ui: &mut Ui, title: &str, icon: glyphs::Glyph, page: Page) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+    let response = named(response, title).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 8.0, theme::glass(0.08));
+    }
+    let y = rect.center().y;
+    glyphs::draw(ui, pos2(rect.left() + 18.0, y), 22.0, icon, theme::text());
+    ui.painter().text(
+        pos2(rect.left() + 44.0, y),
+        Align2::LEFT_CENTER,
+        title,
+        theme::semibold(15.0),
+        theme::text(),
+    );
+    widgets::icon_at(
+        ui,
+        pos2(rect.right() - 15.0, y),
+        icon::CHEVRON_RIGHT,
+        16.0,
+        theme::text_dim(),
+    );
+    ui.painter().hline(
+        rect.left() + 44.0..=rect.right() - 10.0,
+        rect.bottom(),
+        egui::Stroke::new(1.0, theme::glass(0.09)),
+    );
+    if response.clicked() {
+        app.go(page);
+    }
+}
+
+fn library_cards(app: &App, tab: LibTab) -> Vec<Card> {
+    let (account, profile) = app.library_scope();
+    let account = account.as_deref();
+    let profile = profile.as_deref();
+    let lib = app.library.as_ref();
+    match tab {
+        LibTab::OnDevice => {
+            let mut cards = app.downloaded_library_cards.clone();
+            cards.extend(app.local_playlist_cards(true));
+            cards
+        }
+        LibTab::Playlists => {
+            let mut cards = app.local_playlist_cards(false);
+            let saved = app.local_library.saved_collections(
+                lib.map(|lib| lib.playlists.as_slice()).unwrap_or_default(),
+                false,
+                account,
+                profile,
+            );
+            let synced: HashSet<_> = app
+                .local_library
+                .playlists
+                .iter()
+                .filter_map(|playlist| playlist.remote_id.as_deref())
+                .collect();
+            let mut seen: HashSet<_> = cards
+                .iter()
+                .filter_map(|card| match &card.target {
+                    Target::Playlist(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect();
+            cards.extend(saved.into_iter().filter(|card| match &card.target {
+                Target::Playlist(id) => {
+                    id != super::LIKED_MUSIC
+                        && !synced.contains(id.as_str())
+                        && seen.insert(id.clone())
+                }
+                _ => true,
+            }));
+            cards
+        }
+        LibTab::Albums => app.local_library.saved_collections(
+            lib.map(|lib| lib.albums.as_slice()).unwrap_or_default(),
+            true,
+            account,
+            profile,
+        ),
+        LibTab::Artists => app.local_library.followed_artists(
+            lib.map(|lib| lib.artists.as_slice()).unwrap_or_default(),
+            account,
+            profile,
+        ),
+        _ => Vec::new(),
+    }
+}
+
+fn library_tile(ui: &mut Ui, width: f32, title: &str, subtitle: &str, icon: char) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, width + 58.0), Sense::click());
+    let response = named(response, title).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let art = Rect::from_min_size(rect.min, Vec2::splat(width));
+    let fill = if response.hovered() || response.has_focus() {
+        0.14
+    } else {
+        0.08
+    };
+    ui.painter()
+        .rect_filled(art, theme::card_radius(), theme::glass(fill));
+    widgets::icon_at(ui, art.center(), icon, 35.0, theme::text_dim());
+    widgets::text_at(
+        ui,
+        pos2(rect.left(), art.bottom() + 10.0),
+        title,
+        theme::semibold(14.5),
+        theme::text(),
+        width,
+    );
+    widgets::text_at(
+        ui,
+        pos2(rect.left(), art.bottom() + 32.0),
+        subtitle,
+        theme::regular(13.0),
+        theme::text_dim(),
+        width,
+    );
+    response.clicked()
+}
+
+fn playlist_tiles(app: &mut App, ui: &mut Ui, width: f32) {
+    let local = app.library_writes_deferred() || !app.logged_in;
+    if library_tile(
+        ui,
+        width,
+        "New playlist",
+        if local {
+            "On this device"
+        } else {
+            "YouTube Music"
+        },
+        icon::LIST_PLUS,
+    ) {
+        app.actions.push(Action::NewPlaylist(Vec::new()));
+    }
+    if app.logged_in
+        && !app.offline_only
+        && library_tile(
+            ui,
+            width,
+            "Import Spotify",
+            "Transfer a playlist",
+            icon::DOWNLOAD,
+        )
+    {
+        app.go(Page::Transfer);
+    }
+}
+
+fn library_shelf(app: &mut App, ui: &mut Ui, tab: LibTab, cards: &[Card], show_tiles: bool) {
+    let playlists = tab == LibTab::Playlists && show_tiles;
+    let controls = if playlists {
+        2 + usize::from(app.logged_in && !app.offline_only)
+    } else {
+        0
+    };
+    let preview = &cards[..cards.len().min(LIBRARY_PREVIEW_CARDS - controls)];
+    let count = preview.len() + controls;
+    if count == 0 {
+        return;
+    }
+
+    let title = library_title(tab);
+    let has_arrows = count as f32 * (LIBRARY_CARD_WIDTH + LIBRARY_CARD_GAP) - LIBRARY_CARD_GAP
+        > ui.available_width();
+    let mut nudge = 0;
+    ui.add_space(20.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(title)
+                .font(theme::bold(21.0))
+                .color(theme::text()),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if has_arrows {
+                if widgets::icon_button(
+                    ui,
+                    icon::CHEVRON_RIGHT,
+                    17.0,
+                    &format!("Scroll {title} right"),
+                    false,
+                )
+                .clicked()
+                {
+                    nudge += 1;
+                }
+                if widgets::icon_button(
+                    ui,
+                    icon::CHEVRON_LEFT,
+                    17.0,
+                    &format!("Scroll {title} left"),
+                    false,
+                )
+                .clicked()
+                {
+                    nudge -= 1;
+                }
+            }
+            if cards.len() > preview.len()
+                && pill(ui, &format!("Show all {title}"), None, false).clicked()
+            {
+                app.go(Page::Library(tab));
+            }
+        });
+    });
+    ui.add_space(8.0);
+    h_scroll(
+        ui,
+        title,
+        nudge,
+        count,
+        LIBRARY_CARD_WIDTH,
+        LIBRARY_CARD_GAP,
+        |ui| {
+            ui.spacing_mut().item_spacing.x = LIBRARY_CARD_GAP;
+            if playlists
+                && library_tile(
+                    ui,
+                    LIBRARY_CARD_WIDTH,
+                    "Liked songs",
+                    "Songs you’ve liked",
+                    icon::MUSIC,
+                )
+            {
+                app.go(Page::Library(LibTab::Songs));
+            }
+            for card_data in preview {
+                card(ui, card_data, LIBRARY_CARD_WIDTH, false, &mut app.actions);
+            }
+            if playlists {
+                playlist_tiles(app, ui, LIBRARY_CARD_WIDTH);
+            }
+        },
+    );
+}
+
+fn library_overview(app: &mut App, ui: &mut Ui, now: f64) {
+    page_title(ui, "Library");
     let replay = app
         .replay_stats
         .summary(super::replay::ReplayPeriod::AllTime);
     if !replay.is_empty() {
         replay_entry(app, ui, &replay);
     }
-    if app.library_writes_deferred() {
-        ui.add_space(6.0);
-        let status = if app.offline_only {
-            "Offline Only is on. Network access is blocked; downloaded music, local files, and local library changes remain available."
-        } else if app.logged_in {
-            "Local Only is on. Search and playback stay online; library changes sync when connected."
-        } else {
-            "Local Only is on. Search and playback stay online; library changes stay here until you sign in."
-        };
-        ui.label(
-            RichText::new(status)
-                .font(theme::regular(13.0))
-                .color(theme::text_dim()),
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.add_space(10.0);
+    library_folder(app, ui, "Downloads", glyphs::DOWNLOAD, Page::Downloads);
+    library_folder(
+        app,
+        ui,
+        "Local Music",
+        glyphs::LIBRARY,
+        Page::Library(LibTab::LocalMusic),
+    );
+    if app.logged_in && !app.offline_only {
+        library_folder(
+            app,
+            ui,
+            "Listening history",
+            glyphs::HISTORY,
+            Page::Library(LibTab::History),
+        );
+        library_folder(
+            app,
+            ui,
+            "Uploads",
+            glyphs::MUSIC_NOTE,
+            Page::Library(LibTab::Uploads),
         );
     }
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        let width = ui.available_width().min(460.0);
-        ui.add_sized(
-            vec2(width, 38.0),
-            egui::TextEdit::singleline(&mut app.library_search)
-                .hint_text("Search your library")
-                .margin(vec2(14.0, 9.0)),
-        );
-        if !app.library_search.is_empty() && pill(ui, "Clear", Some(icon::X), false).clicked() {
-            app.library_search.clear();
-        }
-    });
+    if replay.is_empty() {
+        library_folder(app, ui, "Replay", glyphs::SPARKLES, Page::Replay);
+    }
+    ui.add_space(16.0);
+    library_search_field(app, ui);
     let needle = app.library_search.trim().to_lowercase();
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        for (t, label) in [
-            (LibTab::Playlists, "Playlists"),
-            (LibTab::Songs, "Liked songs"),
-            (LibTab::Albums, "Albums"),
-            (LibTab::Artists, "Artists"),
-            (LibTab::History, "History"),
-            (LibTab::Uploads, "Uploads"),
-        ] {
-            if chip(ui, label, tab == t).clicked() {
-                if tab == t {
-                    app.refresh();
-                } else {
-                    app.page = Page::Library(t);
-                    app.page_loaded();
-                }
-            }
+
+    let mut found = false;
+    for tab in [
+        LibTab::OnDevice,
+        LibTab::Playlists,
+        LibTab::Albums,
+        LibTab::Artists,
+    ] {
+        let cards = filtered_cards(&library_cards(app, tab), &needle);
+        found |= !cards.is_empty();
+        library_shelf(app, ui, tab, &cards, needle.is_empty());
+    }
+    if !needle.is_empty() {
+        let liked = library_liked_tracks(app);
+        let indices = filtered_track_indices(&liked, &needle);
+        if !indices.is_empty() {
+            let rows = Rows::new(app, now);
+            ui.add_space(18.0);
+            ui.label(
+                RichText::new("Liked songs")
+                    .font(theme::bold(21.0))
+                    .color(theme::text()),
+            );
+            list(
+                ui,
+                &rows,
+                &app.liked,
+                &liked,
+                true,
+                |_, _| None,
+                ListCtx {
+                    sel: &mut app.selection,
+                    page: &app.page,
+                    own: false,
+                    local_playlist_id: None,
+                    index_map: Some(&indices),
+                },
+                &mut app.actions,
+            );
+        } else if !found {
+            ui.add_space(14.0);
+            ui.label(RichText::new("No matches in your library.").color(theme::text_dim()));
         }
-    });
-    ui.add_space(12.0);
-    let grid = |ui: &mut Ui, cards: &[Card], acts: &mut Vec<Action>| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
-            for c in cards {
-                card(ui, c, CARD, false, acts);
+    }
+    if app.loading && app.library.is_none() && app.logged_in && !app.offline_only {
+        placeholder(app, ui, now, 1, LIBRARY_CARD_WIDTH);
+    }
+}
+
+fn library_liked_tracks(app: &App) -> Vec<Track> {
+    let remote = app
+        .lists
+        .get(super::LIKED_MUSIC)
+        .map(|opened| opened.c.tracks.as_slice())
+        .unwrap_or_default();
+    let (account, profile) = app.library_scope();
+    app.local_library
+        .liked_tracks(remote, account.as_deref(), profile.as_deref())
+}
+
+fn library_grid(app: &mut App, ui: &mut Ui, tab: LibTab, needle: &str, now: f64) {
+    let mut cards = filtered_cards(&library_cards(app, tab), needle);
+    let playlists = tab == LibTab::Playlists && needle.is_empty();
+    if cards.is_empty() && !playlists {
+        if app.loading && app.library.is_none() && tab != LibTab::OnDevice {
+            placeholder(app, ui, now, 1, LIBRARY_CARD_WIDTH);
+        } else {
+            let text = if needle.is_empty() {
+                "Nothing saved here yet."
+            } else {
+                "No matching collections."
+            };
+            ui.label(RichText::new(text).color(theme::text_dim()));
+        }
+        return;
+    }
+
+    egui::ComboBox::from_label("Sort")
+        .selected_text(app.library_sort.label())
+        .show_ui(ui, |ui| {
+            for option in [
+                LibrarySort::Default,
+                LibrarySort::TitleAsc,
+                LibrarySort::TitleDesc,
+            ] {
+                ui.selectable_value(&mut app.library_sort, option, option.label());
             }
         });
-    };
+    app.library_sort.apply(&mut cards);
+    ui.add_space(14.0);
+    let available = ui.available_width();
+    let columns = ((available + LIBRARY_CARD_GAP) / (LIBRARY_CARD_WIDTH + LIBRARY_CARD_GAP))
+        .floor()
+        .max(1.0);
+    let width = (((available + LIBRARY_CARD_GAP) / columns) - LIBRARY_CARD_GAP).min(240.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(LIBRARY_CARD_GAP, 20.0);
+        if playlists {
+            if library_tile(ui, width, "Liked songs", "Songs you’ve liked", icon::MUSIC) {
+                app.go(Page::Library(LibTab::Songs));
+            }
+            playlist_tiles(app, ui, width);
+        }
+        for card_data in &cards {
+            card(ui, card_data, width, false, &mut app.actions);
+        }
+    });
+}
+
+fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
+    if tab == LibTab::Overview {
+        library_overview(app, ui, now);
+        return;
+    }
+
+    if pill(ui, "Library", Some(icon::CHEVRON_LEFT), false).clicked() {
+        if matches!(app.back.last(), Some(Page::Library(LibTab::Overview))) {
+            app.nav_back();
+        } else {
+            app.go(Page::Library(LibTab::Overview));
+        }
+        return;
+    }
+    page_title(ui, library_title(tab));
+    library_search_field(app, ui);
+    let needle = app.library_search.trim().to_lowercase();
+    ui.add_space(14.0);
     let rows = Rows::new(app, now);
     let plain = |_: usize, _: &Track| None;
     match tab {
@@ -2058,15 +2470,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
             );
         }
         LibTab::Songs => {
-            let remote = app
-                .lists
-                .get(super::LIKED_MUSIC)
-                .map(|o| o.c.tracks.as_slice())
-                .unwrap_or_default();
-            let (account, profile) = app.library_scope();
-            let liked =
-                app.local_library
-                    .liked_tracks(remote, account.as_deref(), profile.as_deref());
+            let liked = library_liked_tracks(app);
             let indices = filtered_track_indices(&liked, &needle);
             let visible: Vec<_> = indices
                 .iter()
@@ -2118,79 +2522,76 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 widgets::skeleton_rows(ui, now, 3);
             }
         }
-        _ => {
-            if app.library.is_none()
-                && app.logged_in
-                && !app.library_writes_deferred()
-                && app.local_playlist_cards().is_empty()
-            {
-                placeholder(app, ui, now, 2, CARD);
+        LibTab::LocalMusic => {
+            let folder = crate::downloads::folder();
+            if app.local_music_folder.as_ref() != Some(&folder) {
+                app.refresh();
+            }
+            ui.horizontal_wrapped(|ui| {
+                if pill(ui, "Choose folder", Some(icon::FOLDER_OPEN), false).clicked() {
+                    crate::downloads::pick_folder(ui.ctx());
+                }
+                if pill(ui, "Refresh", None, false).clicked() {
+                    app.refresh();
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(folder.display().to_string())
+                    .font(theme::regular(13.0))
+                    .color(theme::text_dim()),
+            );
+            let Some(tracks) = &app.local_music else {
+                placeholder(app, ui, now, 1, 48.0);
+                return;
+            };
+            let indices = filtered_track_indices(tracks, &needle);
+            if indices.is_empty() {
+                let message = if needle.is_empty() {
+                    "No media files in the selected folder."
+                } else {
+                    "No matching files in Local Music."
+                };
+                ui.label(RichText::new(message).color(theme::text_dim()));
                 return;
             }
-            let (account, profile) = app.library_scope();
-            match tab {
-                LibTab::Playlists => {
-                    if pill(ui, "New playlist", None, false).clicked() {
-                        app.actions.push(Action::NewPlaylist(Vec::new()));
-                    }
-                    ui.add_space(14.0);
-                    let mut cards = app.local_playlist_cards();
-                    let saved = app.local_library.saved_collections(
-                        app.library
-                            .as_ref()
-                            .map(|lib| lib.playlists.as_slice())
-                            .unwrap_or_default(),
-                        false,
-                        account.as_deref(),
-                        profile.as_deref(),
-                    );
-                    let local_remote: std::collections::HashSet<_> = app
-                        .local_library
-                        .playlists
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if pill(ui, "Play", Some(icon::PLAY), true).clicked() {
+                    app.actions.push(Action::Play(
+                        indices.iter().map(|&i| tracks[i].clone()).collect(),
+                        0,
+                    ));
+                }
+                if pill(ui, "Shuffle", Some(icon::SHUFFLE), false).clicked() {
+                    let mut queue = indices
                         .iter()
-                        .filter_map(|p| p.remote_id.as_deref())
-                        .collect();
-                    cards.extend(saved.into_iter().filter(|c| !cards.iter().any(|local| local.target == c.target) && !matches!(&c.target, Target::Playlist(id) if local_remote.contains(id.as_str()))).collect::<Vec<_>>());
-                    let cards = filtered_cards(&cards, &needle);
-                    if !needle.is_empty() && cards.is_empty() {
-                        ui.label(RichText::new("No matching playlists.").color(theme::text_dim()));
-                    }
-                    grid(ui, &cards, &mut app.actions)
+                        .map(|&i| tracks[i].clone())
+                        .collect::<Vec<_>>();
+                    super::shuffle(&mut queue);
+                    app.actions.push(Action::Play(queue, 0));
                 }
-                LibTab::Albums => {
-                    let cards = app.local_library.saved_collections(
-                        app.library
-                            .as_ref()
-                            .map(|lib| lib.albums.as_slice())
-                            .unwrap_or_default(),
-                        true,
-                        account.as_deref(),
-                        profile.as_deref(),
-                    );
-                    let cards = filtered_cards(&cards, &needle);
-                    if !needle.is_empty() && cards.is_empty() {
-                        ui.label(RichText::new("No matching albums.").color(theme::text_dim()));
-                    }
-                    grid(ui, &cards, &mut app.actions)
-                }
-                LibTab::Artists => {
-                    let cards = app.local_library.followed_artists(
-                        app.library
-                            .as_ref()
-                            .map(|lib| lib.artists.as_slice())
-                            .unwrap_or_default(),
-                        account.as_deref(),
-                        profile.as_deref(),
-                    );
-                    let cards = filtered_cards(&cards, &needle);
-                    if !needle.is_empty() && cards.is_empty() {
-                        ui.label(RichText::new("No matching artists.").color(theme::text_dim()));
-                    }
-                    grid(ui, &cards, &mut app.actions)
-                }
-                LibTab::Songs | LibTab::History | LibTab::Uploads => unreachable!(),
-            }
+                select_pill(ui, &mut app.selection, &app.page);
+            });
+            ui.add_space(10.0);
+            list(
+                ui,
+                &rows,
+                &app.liked,
+                tracks,
+                true,
+                plain,
+                ListCtx {
+                    sel: &mut app.selection,
+                    page: &app.page,
+                    own: false,
+                    local_playlist_id: None,
+                    index_map: Some(&indices),
+                },
+                &mut app.actions,
+            );
         }
+        _ => library_grid(app, ui, tab, &needle, now),
     }
 }
 
@@ -2432,7 +2833,7 @@ fn replay_page(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         if pill(ui, "Back", None, false).clicked() {
             if app.back.is_empty() {
-                app.go(Page::Library(LibTab::Playlists));
+                app.go(Page::Library(LibTab::Overview));
             } else {
                 app.nav_back();
             }
@@ -5902,6 +6303,24 @@ mod library_search_tests {
         assert!(matches_track_search(&song, "THE MIDNIGHT"));
         assert!(matches_track_search(&song, "endless summer"));
         assert!(!matches_track_search(&song, "paper planes"));
+    }
+
+    #[test]
+    fn library_grid_can_sort_titles_in_either_direction() {
+        let mut cards = ["Zoo", "alpha", "Blue"].map(|title| Card {
+            title: title.into(),
+            subtitle: String::new(),
+            thumbs: Vec::new(),
+            target: Target::Playlist(title.into()),
+            round: false,
+            links: Vec::new(),
+        });
+        LibrarySort::Default.apply(&mut cards);
+        assert_eq!(cards.clone().map(|card| card.title), ["Zoo", "alpha", "Blue"]);
+        LibrarySort::TitleAsc.apply(&mut cards);
+        assert_eq!(cards.clone().map(|card| card.title), ["alpha", "Blue", "Zoo"]);
+        LibrarySort::TitleDesc.apply(&mut cards);
+        assert_eq!(cards.map(|card| card.title), ["Zoo", "Blue", "alpha"]);
     }
 
     #[test]

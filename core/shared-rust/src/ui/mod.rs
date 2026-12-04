@@ -95,6 +95,9 @@ pub enum SettingsPane {
 
 #[derive(Clone, Copy, PartialEq, Hash, Debug)]
 pub enum LibTab {
+    Overview,
+    OnDevice,
+    LocalMusic,
     Playlists,
     Songs,
     Albums,
@@ -347,6 +350,10 @@ pub struct App {
     search_text: String,
     search_synced: String,
     library_search: String,
+    library_sort: pages::LibrarySort,
+    local_music: Option<Vec<Track>>,
+    local_music_folder: Option<std::path::PathBuf>,
+    downloaded_library_cards: Vec<Card>,
     settings_search: String,
     recent_searches: Vec<RecentSearch>,
     search_pending: bool,
@@ -678,6 +685,10 @@ impl App {
             search_text: String::new(),
             search_synced: String::new(),
             library_search: String::new(),
+            library_sort: pages::LibrarySort::from_storage(get("library_sort").as_deref()),
+            local_music: None,
+            local_music_folder: None,
+            downloaded_library_cards: Vec::new(),
             settings_search: String::new(),
             recent_searches: get("recent_searches")
                 .and_then(|s| serde_json::from_str(&s).ok())
@@ -958,7 +969,7 @@ impl App {
             Ok("home") => app.go(Page::Home),
             Ok("new") | Ok("explore") => app.go(Page::New),
             Ok("search") => app.go(Page::Search(String::new())),
-            Ok("library") => app.go(Page::Library(LibTab::Playlists)),
+            Ok("library") => app.go(Page::Library(LibTab::Overview)),
             Ok("uploads") => app.go(Page::Library(LibTab::Uploads)),
             Ok("liked") => app.go(Page::Library(LibTab::Songs)),
             Ok("history") => app.go(Page::Library(LibTab::History)),
@@ -1085,6 +1096,9 @@ impl App {
                 self.backend.request(Req::Mixes);
             }
         }
+        if matches!(self.page, Page::Library(LibTab::Overview | LibTab::OnDevice)) {
+            self.downloaded_library_cards = crate::downloads::collection_cards();
+        }
         let req = match &self.page.clone() {
             Page::Mood {
                 browse_id, params, ..
@@ -1118,6 +1132,16 @@ impl App {
                 None
             }
             Page::Artist(id) => Some(Req::Artist(id.clone())),
+            Page::Library(LibTab::LocalMusic) => {
+                let folder = crate::downloads::folder();
+                if self.local_music_folder.as_ref() != Some(&folder) {
+                    self.local_music = None;
+                    self.local_music_folder = Some(folder.clone());
+                    self.selection.clear();
+                }
+                Some(Req::LocalMusic(folder))
+            }
+            Page::Library(LibTab::OnDevice) => None,
             Page::Library(LibTab::History) if self.logged_in => Some(Req::History),
             Page::Library(LibTab::Uploads) if self.logged_in => Some(Req::Uploads),
             Page::Library(LibTab::Songs) => {
@@ -1134,6 +1158,7 @@ impl App {
             Page::New => self.explore.is_some(),
             Page::Album(id) | Page::Playlist(id) => self.opened(id).is_some(),
             Page::Artist(id) => self.artist.as_ref().is_some_and(|a| &a.id == id),
+            Page::Library(LibTab::LocalMusic) => self.local_music.is_some(),
             Page::Library(LibTab::History) => self.history.is_some(),
             Page::Library(LibTab::Uploads) => self.uploads.is_some(),
             Page::Library(LibTab::Songs) => self.opened(LIKED_MUSIC).is_some(),
@@ -2013,6 +2038,7 @@ impl eframe::App for App {
         storage.set_string("hide_home_videos", b(self.hide_home_videos));
         storage.set_string("nightly_updates", b(self.nightly_updates));
         storage.set_string("share_listening_status", b(self.listening_presence.enabled));
+        storage.set_string("library_sort", self.library_sort.storage_key().into());
         storage.set_string("local_only_mode", b(self.local_only));
         storage.set_string("offline_only_mode", b(self.offline_only));
         storage.set_string("hide_ai_music", b(self.hide_ai_music));

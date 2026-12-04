@@ -70,13 +70,13 @@ impl App {
             .find(|p| p.id == id && !p.deleted && p.visible(account.as_deref(), profile.as_deref()))
     }
 
-    pub(super) fn local_playlist_cards(&self) -> Vec<Card> {
+    pub(super) fn local_playlist_cards(&self, force_local: bool) -> Vec<Card> {
         let (account, profile) = self.library_scope();
         self.local_library
             .playlists
             .iter()
             .filter(|p| !p.deleted && p.visible(account.as_deref(), profile.as_deref()))
-            .map(|p| p.card(self.library_writes_deferred()))
+            .map(|p| p.card(force_local || self.library_writes_deferred()))
             .collect()
     }
 

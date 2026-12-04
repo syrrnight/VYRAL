@@ -337,7 +337,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         glyphs::LIBRARY,
         APPLE,
         "Library",
-        Page::Library(LibTab::Playlists),
+        Page::Library(LibTab::Overview),
         matches!(p, Page::Library(_) | Page::Replay),
         &mut go_to,
     );
