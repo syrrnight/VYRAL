@@ -982,7 +982,11 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         pos2(full.left() + 12.0, full.top() + 4.0),
         pos2(avatar.left() - 8.0, full.bottom() - 4.0),
     );
-    let base = base_color(app);
+    let base = if theme::light() {
+        theme::surface_fill()
+    } else {
+        base_color(app)
+    };
     let (fill, edge) = if theme::light() {
         (
             theme::lerp_color(base, Color32::BLACK, 0.055),
