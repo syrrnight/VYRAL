@@ -1579,4 +1579,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">分享播放状态</string>
     <string name="share_listening_status_detail">播放音乐时，将此播放器计入 aveu 公开显示的在线收听人数。</string>
+    <string name="navigation_text_size">导航文字大小</string>
+    <string name="navigation_text_size_subtitle">单独调整底部导航标签的大小，不影响导航栏和图标。</string>
+    <string name="search_source_all">全部</string>
+    <string name="youtube_music_source_detail">使用 YouTube Music 播放音频。首页、电台和搜索仍可使用其曲库。</string>
 </resources>

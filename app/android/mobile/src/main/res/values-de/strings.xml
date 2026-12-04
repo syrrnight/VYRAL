@@ -1608,4 +1608,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Wiedergabestatus teilen</string>
     <string name="share_listening_status_detail">Diesen Player während der Musikwiedergabe in aveus öffentlicher Anzeige der aktiven Wiedergaben mitzählen.</string>
+    <string name="navigation_text_size">Textgröße der Navigation</string>
+    <string name="navigation_text_size_subtitle">Passe die Beschriftungen der unteren Navigation unabhängig von Leiste und Symbolen an.</string>
+    <string name="search_source_all">Alle</string>
+    <string name="youtube_music_source_detail">YouTube Music für Audio verwenden. Startseite, Radio und Suche können weiterhin den Katalog verwenden.</string>
 </resources>

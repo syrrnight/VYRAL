@@ -1565,4 +1565,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Dinleme durumunu paylaş</string>
     <string name="share_listening_status_detail">Müzik çalarken bu oynatıcıyı aveu\'nun herkese açık dinleyici sayısına dahil et.</string>
+    <string name="navigation_text_size">Gezinme metni boyutu</string>
+    <string name="navigation_text_size_subtitle">Alt gezinme etiketlerinin boyutunu çubuk ve simgelerden bağımsız olarak ayarlayın.</string>
+    <string name="search_source_all">Tümü</string>
+    <string name="youtube_music_source_detail">YouTube Music hizmetini ses için kullanın. Ana Sayfa, Radyo ve Arama yine kataloğunu kullanabilir.</string>
 </resources>

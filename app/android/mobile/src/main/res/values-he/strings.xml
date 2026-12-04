@@ -1618,4 +1618,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">שיתוף מצב ההאזנה</string>
     <string name="share_listening_status_detail">לכלול את הנגן בספירה הציבורית של המאזינים הפעילים ב-aveu בזמן השמעת מוזיקה.</string>
+    <string name="navigation_text_size">גודל טקסט הניווט</string>
+    <string name="navigation_text_size_subtitle">שינוי גודל התוויות בסרגל הניווט התחתון בנפרד מהסרגל ומהסמלים.</string>
+    <string name="search_source_all">הכול</string>
+    <string name="youtube_music_source_detail">שימוש ב-YouTube Music לשמע. הבית, הרדיו והחיפוש עדיין יכולים להשתמש בקטלוג שלו.</string>
 </resources>

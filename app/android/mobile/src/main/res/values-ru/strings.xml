@@ -1652,4 +1652,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Делиться статусом воспроизведения</string>
     <string name="share_listening_status_detail">Учитывать этот плеер в публичном счётчике слушателей aveu во время воспроизведения музыки.</string>
+    <string name="navigation_text_size">Размер текста навигации</string>
+    <string name="navigation_text_size_subtitle">Изменяйте размер подписей нижней панели навигации независимо от панели и значков.</string>
+    <string name="search_source_all">Все</string>
+    <string name="youtube_music_source_detail">Использовать YouTube Music для аудио. Главная, Радио и Поиск по-прежнему могут использовать его каталог.</string>
 </resources>

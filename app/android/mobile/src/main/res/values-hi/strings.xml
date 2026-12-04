@@ -1608,4 +1608,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">सुनने की स्थिति साझा करें</string>
     <string name="share_listening_status_detail">संगीत बजने के दौरान इस प्लेयर को aveu की सार्वजनिक श्रोता संख्या में शामिल करें।</string>
+    <string name="navigation_text_size">नेविगेशन टेक्स्ट का आकार</string>
+    <string name="navigation_text_size_subtitle">नीचे के नेविगेशन लेबल का आकार बार और आइकन से स्वतंत्र रूप से बदलें।</string>
+    <string name="search_source_all">सभी</string>
+    <string name="youtube_music_source_detail">ऑडियो के लिए YouTube Music इस्तेमाल करें। होम, रेडियो और खोज में इसका कैटलॉग उपलब्ध रहेगा।</string>
 </resources>

@@ -1660,4 +1660,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Udostępniaj stan odtwarzania</string>
     <string name="share_listening_status_detail">Uwzględnij ten odtwarzacz w publicznym liczniku słuchaczy aveu podczas odtwarzania muzyki.</string>
+    <string name="navigation_text_size">Rozmiar tekstu nawigacji</string>
+    <string name="navigation_text_size_subtitle">Zmień rozmiar etykiet dolnego paska nawigacji niezależnie od paska i ikon.</string>
+    <string name="search_source_all">Wszystko</string>
+    <string name="youtube_music_source_detail">Używaj YouTube Music do odtwarzania dźwięku. Strony Główna, Radio i Szukaj nadal mogą korzystać z jego katalogu.</string>
 </resources>

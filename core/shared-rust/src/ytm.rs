@@ -103,7 +103,9 @@ pub async fn home(api: &Api, params: Option<&str>, auth: bool) -> anyhow::Result
     if let Some(p) = params {
         body["params"] = json!(p);
     }
-    Ok(parse_home(&api.call("browse", body, auth).await?))
+    let mut page = parse_home(&api.call("browse", body, auth).await?);
+    page.shelves = deprioritize_indian_and_funk(page.shelves);
+    Ok(page)
 }
 
 pub async fn explore(api: &Api, auth: bool) -> anyhow::Result<Vec<Shelf>> {
@@ -112,7 +114,31 @@ pub async fn explore(api: &Api, auth: bool) -> anyhow::Result<Vec<Shelf>> {
         .await?;
     let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
         ["sectionListRenderer"];
-    Ok(dedupe_explore_songs(shelves(&sec["contents"])))
+    Ok(deprioritize_indian_and_funk(dedupe_explore_songs(shelves(&sec["contents"]))))
+}
+
+fn is_low_priority_music(shelf: &Shelf) -> bool {
+    let label = format!("{} {}", shelf.title, shelf.strapline.as_deref().unwrap_or_default());
+    label
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| matches!(word.to_lowercase().as_str(), "indian" | "bollywood" | "hindi" | "punjabi" | "telugu" | "tamil" | "kannada" | "malayalam" | "bengali" | "marathi" | "bhojpuri" | "desi" | "bhangra" | "funk"))
+}
+
+fn deprioritize_indian_and_funk(mut shelves: Vec<Shelf>) -> Vec<Shelf> {
+    for shelf in &mut shelves {
+        if is_low_priority_music(shelf) {
+            match &mut shelf.kind {
+                ShelfKind::Cards(cards) => cards.truncate(2),
+                ShelfKind::Songs { tracks, rows } => {
+                    tracks.truncate(2);
+                    *rows = (*rows).min(2);
+                }
+            }
+            shelf.more = None;
+        }
+    }
+    shelves.sort_by_key(is_low_priority_music);
+    shelves
 }
 
 fn dedupe_explore_songs(shelves: Vec<Shelf>) -> Vec<Shelf> {
@@ -341,7 +367,7 @@ pub async fn home_more(api: &Api, token: &str, auth: bool) -> anyhow::Result<Hom
     let sec = &v["continuationContents"]["sectionListContinuation"];
     Ok(HomePage {
         chips: vec![],
-        shelves: shelves(&sec["contents"]),
+        shelves: deprioritize_indian_and_funk(shelves(&sec["contents"])),
         continuation: continuation(sec),
     })
 }
@@ -2424,6 +2450,43 @@ fn parse_shelf_more(v: &Value) -> ShelfBatch {
 #[cfg(test)]
 mod shelf_paging_tests {
     use super::*;
+
+    #[test]
+    fn indian_and_funk_shelves_are_capped_and_ranked_last() {
+        let make_shelf = |title: &str, count: usize, more: bool| Shelf {
+            title: title.into(),
+            strapline: None,
+            strap_thumb: None,
+            kind: ShelfKind::Cards(
+                (0..count)
+                    .map(|index| Card {
+                        title: format!("{title} {index}"),
+                        subtitle: String::new(),
+                        thumbs: Vec::new(),
+                        target: Target::Album(format!("album-{index}")),
+                        round: false,
+                        links: Vec::new(),
+                    })
+                    .collect(),
+            ),
+            more: more.then(|| ShelfPage::Continuation("next".into())),
+        };
+        let shelves = deprioritize_indian_and_funk(vec![
+            make_shelf("Bollywood hits", 5, true),
+            make_shelf("New releases", 3, false),
+            make_shelf("Funk", 4, true),
+            make_shelf("Listen again", 1, false),
+        ]);
+
+        assert_eq!(
+            shelves.iter().map(|shelf| shelf.title.as_str()).collect::<Vec<_>>(),
+            ["New releases", "Listen again", "Bollywood hits", "Funk"]
+        );
+        for shelf in &shelves[2..] {
+            assert!(matches!(&shelf.kind, ShelfKind::Cards(cards) if cards.len() == 2));
+            assert!(shelf.more.is_none());
+        }
+    }
 
     #[test]
     fn explore_keeps_only_the_first_copy_of_each_song() {

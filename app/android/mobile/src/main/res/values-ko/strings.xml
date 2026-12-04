@@ -1441,4 +1441,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">청취 상태 공유</string>
     <string name="share_listening_status_detail">음악이 재생되는 동안 이 플레이어를 aveu의 공개 청취자 수에 포함합니다.</string>
+    <string name="navigation_text_size">탐색 텍스트 크기</string>
+    <string name="navigation_text_size_subtitle">하단 탐색 레이블의 크기를 바 및 아이콘과 별도로 조정합니다.</string>
+    <string name="search_source_all">전체</string>
+    <string name="youtube_music_source_detail">오디오에 YouTube Music을 사용합니다. 홈, 라디오 및 검색에서도 카탈로그를 계속 사용할 수 있습니다.</string>
 </resources>

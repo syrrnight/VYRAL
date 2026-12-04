@@ -552,6 +552,27 @@ data class HomeShelf(
     val layout: ShelfLayout = ShelfLayout.CARDS,
 )
 
+private val LOW_PRIORITY_MUSIC_LABELS = setOf(
+    "indian", "bollywood", "hindi", "punjabi", "telugu", "tamil", "kannada",
+    "malayalam", "bengali", "marathi", "bhojpuri", "desi", "bhangra", "funk",
+)
+
+fun HomeShelf.isLowPriorityMusic(): Boolean {
+    val words = buildString {
+        (title + " " + subtitle).lowercase().forEach { append(if (it.isLetterOrDigit()) it else ' ') }
+    }.split(' ')
+    return words.any(LOW_PRIORITY_MUSIC_LABELS::contains)
+}
+
+fun List<HomeShelf>.deprioritizeIndianAndFunk(): List<HomeShelf> =
+    map { shelf ->
+        if (shelf.isLowPriorityMusic()) {
+            shelf.copy(items = shelf.items.take(2), moreBrowseId = null, moreParams = null)
+        } else {
+            shelf
+        }
+    }.sortedBy(HomeShelf::isLowPriorityMusic)
+
 /** These shelves without their music videos, and without any shelf that leaves empty. */
 fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
     if (shelf.layout == ShelfLayout.VIDEO) return@mapNotNull null

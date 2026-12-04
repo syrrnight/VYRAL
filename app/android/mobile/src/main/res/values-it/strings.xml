@@ -1552,4 +1552,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Condividi lo stato di ascolto</string>
     <string name="share_listening_status_detail">Includi questo lettore nel conteggio pubblico di chi ascolta su aveu mentre la musica è in riproduzione.</string>
+    <string name="navigation_text_size">Dimensione del testo di navigazione</string>
+    <string name="navigation_text_size_subtitle">Ridimensiona le etichette di navigazione in basso indipendentemente dalla barra e dalle icone.</string>
+    <string name="search_source_all">Tutti</string>
+    <string name="youtube_music_source_detail">Usa YouTube Music per l audio. Home, Radio e Cerca possono continuare a usare il suo catalogo.</string>
 </resources>
