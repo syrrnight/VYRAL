@@ -378,6 +378,11 @@ impl App {
                 }
                 self.artist = Some(a);
             }
+            Resp::LocalMusic { folder, tracks } => {
+                if self.local_music_folder.as_ref() == Some(&folder) {
+                    self.local_music = Some(tracks);
+                }
+            }
             Resp::Library(mut l) => {
                 if l.playlists_failed {
                     l.playlists = self
@@ -506,6 +511,7 @@ impl App {
                 self.toast(format!("Downloaded \u{201c}{title}\u{201d}"));
             }
             Resp::DownloadedAll { name, done, failed } => {
+                self.downloaded_library_cards = crate::downloads::collection_cards();
                 let songs = |n: usize| {
                     if n == 1 {
                         "1 song".to_owned()

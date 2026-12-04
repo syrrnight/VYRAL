@@ -9,7 +9,7 @@ use super::{App, shuffle};
 
 impl App {
     pub(super) fn load_list(&mut self, id: &str, album: bool, changed: bool) {
-        if !album && self.load_local_playlist(id) {
+        if self.load_downloaded_collection(id) || (!album && self.load_local_playlist(id)) {
             return;
         }
         if let Some(s) = self.lists.load(id, album, changed) {
@@ -18,12 +18,21 @@ impl App {
     }
 
     pub(super) fn visit_list(&mut self, id: &str, album: bool) {
-        if !album && self.load_local_playlist(id) {
+        if self.load_downloaded_collection(id) || (!album && self.load_local_playlist(id)) {
             return;
         }
         if let Some(s) = self.lists.visit(id, album, std::time::Instant::now()) {
             self.start_load(s);
         }
+    }
+
+    pub(super) fn load_downloaded_collection(&mut self, id: &str) -> bool {
+        let Some(collection) = crate::downloads::open_collection(id) else { return false };
+        let keep = self.keep_lists();
+        let keep = keep.iter().map(String::as_str).collect::<Vec<_>>();
+        self.lists.put_local(collection, &keep);
+        self.loading = false;
+        true
     }
 
     fn start_load(&self, s: Start) {

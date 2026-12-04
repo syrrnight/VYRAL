@@ -83,6 +83,13 @@ impl App {
             }
             Action::TransferPick(t) => transfer::use_pick(self, t),
             Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle)
+                if crate::downloads::original_collection_id(&id).is_some() =>
+            {
+                if self.load_downloaded_collection(&id) {
+                    self.play_opened(id, shuffle);
+                }
+            }
+            Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle)
                 if self.opened(&id).is_some() =>
             {
                 self.play_opened(id, shuffle)
@@ -572,6 +579,7 @@ fn share_url(target: &Target) -> String {
         Target::Album(id) => ("album", id.as_str()),
         Target::Artist(id) => ("artist", id.as_str()),
     };
+    let id = crate::downloads::original_collection_id(id).unwrap_or(id);
     format!("{}/music/{kind}/{id}", crate::jam::SERVER)
 }
 

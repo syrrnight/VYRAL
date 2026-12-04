@@ -74,7 +74,7 @@ impl App {
                                 ui.add_space(6.0);
                                 pages::divider(ui);
                                 ui.add_space(6.0);
-                                let mut cards = self.local_playlist_cards();
+                                let mut cards = self.local_playlist_cards(false);
                                 let remote = self
                                     .library
                                     .as_ref()

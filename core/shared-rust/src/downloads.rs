@@ -18,14 +18,128 @@ struct Entry {
     song: Option<Track>,
 }
 
+const COLLECTION_PREFIX: &str = "aveu-downloaded:";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct SavedCollection {
+    id: String,
+    title: String,
+    subtitle: String,
+    album: bool,
+    thumbs: Vec<crate::model::Thumb>,
+    tracks: Vec<String>,
+}
+
+impl SavedCollection {
+    fn card(&self) -> crate::model::Card {
+        use crate::model::{Card, Target};
+        let id = format!("{COLLECTION_PREFIX}{}", self.id);
+        Card {
+            title: self.title.clone(),
+            subtitle: self.subtitle.clone(),
+            thumbs: self.thumbs.clone(),
+            target: if self.album {
+                Target::Album(id)
+            } else {
+                Target::Playlist(id)
+            },
+            round: false,
+            links: Vec::new(),
+        }
+    }
+
+    fn available(&self, index: &HashMap<String, Entry>) -> bool {
+        !self.tracks.is_empty()
+            && self.tracks.iter().all(|id| {
+                index
+                    .get(id)
+                    .is_some_and(|entry| entry.song.is_some() && entry.path.is_file())
+            })
+    }
+}
+
+pub fn original_collection_id(id: &str) -> Option<&str> {
+    id.strip_prefix(COLLECTION_PREFIX)
+}
+
+pub fn collection_cards() -> Vec<crate::model::Card> {
+    let state = STATE.read().unwrap();
+    state
+        .collections
+        .iter()
+        .filter(|entry| entry.available(&state.index))
+        .map(SavedCollection::card)
+        .collect()
+}
+
+pub fn open_collection(id: &str) -> Option<crate::backend::Collection> {
+    let remote_id = original_collection_id(id)?;
+    let state = STATE.read().unwrap();
+    let entry = state
+        .collections
+        .iter()
+        .find(|entry| entry.id == remote_id)?;
+    let tracks = entry
+        .tracks
+        .iter()
+        .filter_map(|track_id| {
+            let track = state.index.get(track_id)?;
+            track.path.is_file().then(|| track.song.clone()).flatten()
+        })
+        .collect::<Vec<_>>();
+    Some(crate::backend::Collection {
+        id: id.to_owned(),
+        is_album: entry.album,
+        save_id: None,
+        title: entry.title.clone(),
+        subtitle: entry.subtitle.clone(),
+        artists: Vec::new(),
+        description: None,
+        thumbs: entry.thumbs.clone(),
+        count: Some(tracks.len() as u64),
+        tracks,
+        set_ids: Vec::new(),
+        owned: false,
+    })
+}
+
+pub fn save_collection(collection: crate::backend::Collection) -> anyhow::Result<()> {
+    let record = SavedCollection {
+        id: collection.id,
+        title: collection.title,
+        subtitle: collection.subtitle,
+        album: collection.is_album,
+        thumbs: collection.thumbs,
+        tracks: collection
+            .tracks
+            .into_iter()
+            .map(|track| track.id)
+            .collect(),
+    };
+    let mut state = STATE.write().unwrap();
+    if !record.available(&state.index) {
+        return Ok(());
+    }
+    let mut collections = state.collections.clone();
+    collections.retain(|entry| entry.id != record.id);
+    collections.insert(0, record);
+    let path = state.file.with_file_name("downloaded-collections.json");
+    let temporary = path.with_extension("json.part");
+    std::fs::write(&temporary, serde_json::to_vec(&collections)?)?;
+    std::fs::rename(temporary, path)?;
+    state.collections = collections;
+    Ok(())
+}
+
 struct State {
     index: HashMap<String, Entry>,
+    collections: Vec<SavedCollection>,
     file: PathBuf,
     folder: PathBuf,
 }
 
 static STATE: LazyLock<RwLock<State>> =
-    LazyLock::new(|| RwLock::new(State { index: HashMap::new(), file: PathBuf::new(), folder: default_folder() }));
+    LazyLock::new(|| RwLock::new(State { index: HashMap::new(), collections: Vec::new(), file: PathBuf::new(), folder: default_folder() }));
 
 pub fn default_folder() -> PathBuf {
     let base = directories::UserDirs::new()
@@ -39,6 +153,8 @@ pub fn init(data_dir: &Path, folder: &str) {
     let index = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let mut st = STATE.write().unwrap();
     st.index = index;
+    st.collections = std::fs::read(data_dir.join("downloaded-collections.json")).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     st.file = file;
     st.folder = if folder.is_empty() { default_folder() } else { PathBuf::from(folder) };
 }
@@ -101,9 +217,12 @@ pub fn path(video_id: &str) -> Option<PathBuf> {
 
 /// Media available in Offline Only mode, including files the user put in the selected media folder.
 pub fn local_media() -> Vec<Track> {
+    local_media_in(&folder())
+}
+
+pub fn local_media_in(folder: &Path) -> Vec<Track> {
     let mut tracks = list();
     let state = STATE.read().unwrap();
-    let folder = state.folder.clone();
     let known: HashSet<PathBuf> = state.index.values().filter_map(|entry| entry.path.canonicalize().ok()).collect();
     drop(state);
 
@@ -130,7 +249,7 @@ pub fn local_media() -> Vec<Track> {
         }
     }
 
-    scan(&folder, &known, &mut tracks, 5);
+    scan(folder, &known, &mut tracks, 5);
     tracks.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     tracks
 }
@@ -326,6 +445,37 @@ mod tests {
         assert!(!track.youtube_video);
         assert!(track.title.starts_with("aveu-offline-video-"));
         assert_eq!(local_path(&track.id), None);
+    }
+
+    #[test]
+    fn downloaded_collection_requires_every_track_on_disk() {
+        let path = std::env::temp_dir().join(format!("aveu-collection-{}.mp3", std::process::id()));
+        std::fs::write(&path, b"local media").unwrap();
+        let mut index = HashMap::new();
+        index.insert("one".to_owned(), Entry {
+            path: path.clone(),
+            duration_ms: 0,
+            loudness_db: None,
+            stands_for: None,
+            song: local_file_track(&path),
+        });
+        let mut saved = SavedCollection {
+            id: "PL-collection".into(),
+            title: "Offline playlist".into(),
+            subtitle: String::new(),
+            album: false,
+            thumbs: Vec::new(),
+            tracks: vec!["one".into(), "missing".into()],
+        };
+        assert!(!saved.available(&index));
+        saved.tracks.pop();
+        assert!(saved.available(&index));
+        match saved.card().target {
+            crate::model::Target::Playlist(id) => assert_eq!(original_collection_id(&id), Some("PL-collection")),
+            target => panic!("expected a downloaded playlist, got {target:?}"),
+        }
+        std::fs::remove_file(path).unwrap();
+        assert!(!saved.available(&index));
     }
 
     #[test]

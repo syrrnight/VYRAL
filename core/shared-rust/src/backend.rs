@@ -34,6 +34,7 @@ pub enum Req {
     Artist(String),
     Playlist { id: String, load: u64, stream: bool },
     Library,
+    LocalMusic(PathBuf),
     History,
     Uploads,
     Account,
@@ -95,6 +96,7 @@ impl Req {
             Req::Artist(_) => "Loading artist",
             Req::Playlist { .. } => "Loading playlist",
             Req::Library => "Loading library",
+            Req::LocalMusic(_) => "Reading local music",
             Req::History => "Loading history",
             Req::Uploads => "Loading uploads",
             Req::Account => "Account",
@@ -249,6 +251,7 @@ pub enum Resp {
     CollectionMore { id: String, load: u64, tracks: Vec<Track>, set_ids: Vec<Option<String>>, more: bool },
     Artist(ArtistPage),
     Library(Library),
+    LocalMusic { folder: PathBuf, tracks: Vec<Track> },
     History(Vec<Track>),
     Uploads(Vec<Track>),
     Account { name: Option<String>, photo: Option<String> },
@@ -717,6 +720,11 @@ impl Backend {
                 Req::Playlist { id, load, stream: true } => self.stream_playlist(id, load, me).await?,
                 Req::Artist(id) => Resp::Artist(ytm::artist(api, &id).await?),
                 Req::Library => self.library().await?,
+                Req::LocalMusic(folder) => {
+                    let scan = folder.clone();
+                    let tracks = tokio::task::spawn_blocking(move || crate::downloads::local_media_in(&scan)).await?;
+                    Resp::LocalMusic { folder, tracks }
+                }
                 Req::History => Resp::History(ytm::history(api).await?),
                 Req::Uploads => Resp::Uploads(ytm::uploads(api).await?),
                 Req::Account => {
@@ -828,20 +836,34 @@ impl Backend {
                 }
                 Req::DownloadAll { name, targets } => {
                     let mut tracks = Vec::new();
+                    let mut collections = Vec::new();
                     for target in targets {
                         let c = match &target {
                             model::Target::Album(id) => ytm::album(api, id).await,
                             model::Target::Playlist(id) => ytm::playlist(api, id, me, None).await,
+                            model::Target::Song(track) => {
+                                tracks.push(track.clone());
+                                continue;
+                            }
                             _ => continue,
                         };
                         match c {
-                            Ok(c) => tracks.extend(c.tracks),
+                            Ok(c) => {
+                                tracks.extend(c.tracks.iter().cloned());
+                                collections.push(c);
+                            }
                             Err(e) => log::warn!("download all {target:?}: {e:#}"),
                         }
                     }
                     let mut seen = std::collections::HashSet::new();
-                    tracks.retain(|t| crate::downloads::path(&t.id).is_none() && seen.insert(t.id.clone()));
+                    tracks.retain(|t| crate::downloads::path(&t.id).is_none()
+                        && crate::downloads::local_path(&t.id).is_none() && seen.insert(t.id.clone()));
                     let results = futures_util::future::join_all(tracks.iter().map(|t| self.download(t, None))).await;
+                    for collection in collections {
+                        if let Err(error) = crate::downloads::save_collection(collection) {
+                            log::warn!("Saving downloaded collection: {error:#}");
+                        }
+                    }
                     let failed = results.iter().filter(|r| r.is_err()).count();
                     Resp::DownloadedAll { name, done: results.len() - failed, failed }
                 }
@@ -1911,7 +1933,7 @@ fn saved_playlist_visible(card: &Card) -> bool {
 }
 
 fn allowed_during_offline(req: &Req) -> bool {
-    matches!(req, Req::Play { .. })
+    matches!(req, Req::Play { .. } | Req::LocalMusic(_))
 }
 
 async fn apply_library_change(api: &ytmapi::Api, change: &model::PendingLibraryChange) -> anyhow::Result<()> {
@@ -1957,6 +1979,7 @@ mod explore_tests {
             from: None,
         };
         assert!(allowed_during_offline(&play));
+        assert!(allowed_during_offline(&Req::LocalMusic(PathBuf::new())));
         assert!(!allowed_during_offline(&Req::Home(None)));
         assert!(!allowed_during_offline(&Req::Search("query".into())));
     }
