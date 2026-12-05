@@ -1,8 +1,7 @@
 name: Nightly aveu
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -15,10 +14,7 @@ concurrency:
 
 jobs:
   prepare:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true &&
-        github.event.pull_request.base.repo.full_name == github.repository)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.version.outputs.commit }}
@@ -26,7 +22,7 @@ jobs:
       build_code: ${{ steps.version.outputs.build_code }}
     env:
       GH_TOKEN: ${{ github.token }}
-      NIGHTLY_COMMIT: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.merge_commit_sha }}
+      NIGHTLY_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,7 +106,6 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
       NIGHTLY_COMMIT: ${{ needs.prepare.outputs.commit }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -140,9 +135,6 @@ jobs:
 
           tag="v$VERSION"
           notes="Nightly build $BUILD_CODE from main."
-          if [[ -n "$PR_NUMBER" ]]; then
-            notes="Nightly build $BUILD_CODE from merged pull request #$PR_NUMBER."
-          fi
           existing="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish 2>/dev/null || true)"
           if [[ -z "$existing" ]]; then
             gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" \
