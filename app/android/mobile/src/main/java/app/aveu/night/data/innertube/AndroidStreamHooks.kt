@@ -11,6 +11,7 @@ import android.webkit.CookieManager
 import app.aveu.night.data.innertube.potoken.PoTokenGenerator
 import app.aveu.night.data.innertube.potoken.PoTokenWebView
 import app.aveu.night.data.settings.AppSettings
+import app.aveu.night.data.sources.SourceRegistry
 import app.aveu.night.data.sources.SourceResolver
 
 /**
@@ -47,6 +48,7 @@ object AndroidStreamHooks {
         }
         StreamResolver.maxKbps = { AppSettings.effectiveAudioQuality.maxKbps }
         StreamResolver.premiumAudio = { AppSettings.youtubePremiumAudio.value }
+        StreamResolver.youtubeEnabled = SourceRegistry::youtubeEnabled
         InnerTubeXResolver.debugLogging = BuildConfig.DEBUG
     }
 

@@ -1618,4 +1618,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Partilhar o estado de reprodução</string>
     <string name="share_listening_status_detail">Inclui este leitor na contagem pública de ouvintes da aveu enquanto estiver a reproduzir música.</string>
+    <string name="navigation_text_size">Tamanho do texto da navegação</string>
+    <string name="navigation_text_size_subtitle">Ajuste o tamanho dos rótulos da navegação inferior sem alterar a barra nem os ícones.</string>
+    <string name="search_source_all">Tudo</string>
+    <string name="youtube_music_source_detail">Use o YouTube Music para áudio. Início, Rádio e Busca ainda podem usar o catálogo do serviço.</string>
 </resources>

@@ -1580,4 +1580,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">再生状況を共有</string>
     <string name="share_listening_status_detail">音楽の再生中に、このプレーヤーを aveu の公開リスナー数に含めます。</string>
+    <string name="navigation_text_size">ナビゲーション文字サイズ</string>
+    <string name="navigation_text_size_subtitle">下部ナビゲーションのラベルを、バーやアイコンとは別にサイズ変更します。</string>
+    <string name="search_source_all">すべて</string>
+    <string name="youtube_music_source_detail">音声には YouTube Music を使用します。ホーム、ラジオ、検索でもカタログを利用できます。</string>
 </resources>

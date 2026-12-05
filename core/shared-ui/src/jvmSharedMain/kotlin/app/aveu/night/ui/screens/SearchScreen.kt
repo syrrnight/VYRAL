@@ -339,6 +339,7 @@ fun SearchScreen(
                             is SearchResult.Browse -> null
                             else -> null
                         } }
+                    val playable = tracks.filterNot(isBlocked)
                     val isCurrentRow = playingRowMatcher(tracks, currentSong)
                     val topResult = results.data.filterIsInstance<SearchResult.TopTrack>().firstOrNull()
                     if (filter == SearchFilter.ALL && topResult != null) {
@@ -387,10 +388,13 @@ fun SearchScreen(
                                 is SearchResult.Track -> SongRow(
                                     song = row.song,
                                     onClick = {
-                                        onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
+                                        if (isBlocked(row.song)) onBlockedSongClick(row.song)
+                                        else onSongClick(playable, playable.indexOf(row.song).coerceAtLeast(0))
                                     },
                                     onLongPress = { onSongLongPress(row.song) },
-                                    onSwipeToQueue = { onSongSwipe(row.song) },
+                                    onSwipeToQueue = {
+                                        if (isBlocked(row.song)) onBlockedSongClick(row.song) else onSongSwipe(row.song)
+                                    },
                                     isCurrent = isCurrentRow(row.song),
                                     isPlaying = isPlaying && isCurrentRow(row.song),
                                     searchPlayingStyle = true,

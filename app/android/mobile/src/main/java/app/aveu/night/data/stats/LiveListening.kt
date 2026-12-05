@@ -26,7 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 object LiveListening {
     private const val ENDPOINT = "wss://aveu.syrrnight.workers.dev/ws/listeners"
-    private val consent = MutableStateFlow(false)
+    private val consent = MutableStateFlow(true)
     private val playing = MutableStateFlow(false)
     val enabled = consent.asStateFlow()
     private lateinit var prefs: SharedPreferences
@@ -43,7 +43,7 @@ object LiveListening {
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("aveu_live_listening", Context.MODE_PRIVATE)
-        consent.value = prefs.getBoolean("enabled", false)
+        consent.value = prefs.getBoolean("enabled", true)
         if (BuildConfig.FLAVOR != "prod") return
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             combine(enabled, playing, AppSettings.offlineOnlyMode) { share, active, offline ->

@@ -51,9 +51,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import app.aveu.night.data.sources.SourceRegistry
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -169,6 +172,7 @@ object MusicVideoEngine {
 
     /** What the loaded stream was asked for, so a failed high one can step down once. */
     private var loadedCap = 0
+    private var startupStream: InnerTubeXResolver.VideoStream? = null
 
     /** Videos whose held height wouldn't decode here, played at [AUTO_HEIGHT] instead. */
     private val stepDown = HashSet<String>()
@@ -227,6 +231,11 @@ object MusicVideoEngine {
             val id = loadedId ?: return
             TrackLog.w(TAG, "video: playback failed at ${loadedCap}p (${error.errorCodeName})", about = id)
             streams.remove(id)
+            startupStream?.let { fallback ->
+                startupStream = null
+                show(fallback, STARTUP_HEIGHT)
+                return
+            }
             // googlevideo turned this client's URL away: the next client in
             // InnerTubeX's catalog gets a turn, as the audio's probe does.
             val profile = loadedProfile
@@ -323,6 +332,7 @@ object MusicVideoEngine {
 
     /** The track the picture should be of: the controller's, when it is a music video. */
     private fun wanted(): Song? {
+        if (!SourceRegistry.youtubeEnabled()) return null
         val song = controller?.currentMediaItem?.toSong() ?: return null
         return song.takeIf {
             it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
@@ -357,7 +367,7 @@ object MusicVideoEngine {
         val id = loadedId ?: return
         streams.remove(id)
         stepDown.remove(id)
-        load(id)
+        load(id, quickStart = false)
     }
 
     /** The height asked for: the held one, else what Auto opens at for this connection. */
@@ -397,15 +407,21 @@ object MusicVideoEngine {
         }?.also { ageGated += videoId }
     }
 
-    private fun load(videoId: String) {
+    private fun load(videoId: String, quickStart: Boolean = true) {
         unload()
         loadedId = videoId
         val cap = capFor(videoId)
         loadedCap = cap
         loadJob = scope.launch {
-            val stream = try {
-                cachedStream(videoId, cap)
-                    ?: resolve(videoId, cap)?.also { streams[videoId] = Triple(it, cap, System.currentTimeMillis()) }
+            val initialCap = if (quickStart) minOf(cap, STARTUP_HEIGHT) else cap
+            val (stream, usedCap) = try {
+                val cached = cachedStream(videoId, cap)
+                if (cached != null) {
+                    cached to cap
+                } else {
+                    val first = resolve(videoId, initialCap)
+                    if (first != null || initialCap == cap) first to initialCap else resolve(videoId, cap) to cap
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: StreamResolveException) {
@@ -431,22 +447,41 @@ object MusicVideoEngine {
                 loadedId = null
                 return@launch
             }
-            val exo = player ?: return@launch
-            val upstream = OkHttpDataSource.Factory(Http.client)
-                .setDefaultRequestProperties(stream.headers)
-            val source = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
-                .createMediaSource(MediaItem.fromUri(stream.url))
-            if (stream.aspect > 0f) _aspect.value = stream.aspect
-            _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
-            loadedProfile = stream.profileId
-            val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            exo.setMediaSource(source, start + seekLeadMs)
-            exo.playWhenReady = controller?.isPlaying == true
-            exo.prepare()
-            lastSeekAt = System.currentTimeMillis()
-            seekStartedAt = lastSeekAt
-            startSync()
+            if (usedCap == cap) streams[videoId] = Triple(stream, cap, System.currentTimeMillis())
+            show(stream, usedCap)
+            if (usedCap >= cap || stream.heights.none { it in (stream.height + 1)..cap }) return@launch
+            if (withTimeoutOrNull(8_000) { shownVideoId.first { it == videoId } } == null) return@launch
+            val better = try {
+                resolve(videoId, cap)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.d(TAG, "video: higher quality not available (${e.message})", about = videoId)
+                null
+            }
+            if (loadedId != videoId || better == null || better.height <= stream.height) return@launch
+            startupStream = stream
+            streams[videoId] = Triple(better, cap, System.currentTimeMillis())
+            show(better, cap)
         }
+    }
+
+    private fun show(stream: InnerTubeXResolver.VideoStream, cap: Int) {
+        val exo = player ?: return
+        val upstream = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
+        val source = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
+            .createMediaSource(MediaItem.fromUri(stream.url))
+        if (stream.aspect > 0f) _aspect.value = stream.aspect
+        _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
+        loadedCap = cap
+        loadedProfile = stream.profileId
+        val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        exo.setMediaSource(source, start + seekLeadMs)
+        exo.playWhenReady = controller?.isPlaying == true
+        exo.prepare()
+        lastSeekAt = System.currentTimeMillis()
+        seekStartedAt = lastSeekAt
+        startSync()
     }
 
     private fun cachedStream(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
@@ -465,6 +500,7 @@ object MusicVideoEngine {
         syncJob = null
         loadedId = null
         loadedProfile = null
+        startupStream = null
         _shownVideoId.value = null
         _frameOn.value = null
         _quality.value = _quality.value.copy(heights = emptyList(), activeHeight = null)
@@ -529,6 +565,7 @@ object MusicVideoEngine {
 
     /** Where Auto opens, as on the web player: the top of YouTube's H.264 ladder. */
     private const val AUTO_HEIGHT = 1080
+    private const val STARTUP_HEIGHT = 360
     private const val METERED_HEIGHT = 480
     private const val KEY_QUALITY = "quality"
 

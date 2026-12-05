@@ -483,6 +483,7 @@ data class ShelfItem(
     val isVideo: Boolean = false,
     /** Local file URI when this card is from device storage rather than a catalogue. */
     val localUri: String? = null,
+    val albumId: String? = null,
 )
 
 /**
@@ -551,6 +552,27 @@ data class HomeShelf(
     val layout: ShelfLayout = ShelfLayout.CARDS,
 )
 
+private val LOW_PRIORITY_MUSIC_LABELS = setOf(
+    "indian", "bollywood", "hindi", "punjabi", "telugu", "tamil", "kannada",
+    "malayalam", "bengali", "marathi", "bhojpuri", "desi", "bhangra", "funk",
+)
+
+fun HomeShelf.isLowPriorityMusic(): Boolean {
+    val words = buildString {
+        (title + " " + subtitle).lowercase().forEach { append(if (it.isLetterOrDigit()) it else ' ') }
+    }.split(' ')
+    return words.any(LOW_PRIORITY_MUSIC_LABELS::contains)
+}
+
+fun List<HomeShelf>.deprioritizeIndianAndFunk(): List<HomeShelf> =
+    map { shelf ->
+        if (shelf.isLowPriorityMusic()) {
+            shelf.copy(items = shelf.items.take(2), moreBrowseId = null, moreParams = null)
+        } else {
+            shelf
+        }
+    }.sortedBy(HomeShelf::isLowPriorityMusic)
+
 /** These shelves without their music videos, and without any shelf that leaves empty. */
 fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
     if (shelf.layout == ShelfLayout.VIDEO) return@mapNotNull null
@@ -560,8 +582,22 @@ fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
 
 fun List<HomeShelf>.withoutDuplicateSongs(): List<HomeShelf> {
     val seen = hashSetOf<String>()
+    val albums = hashSetOf<String>()
+    val covers = hashSetOf<String>()
     return mapNotNull { shelf ->
-        val items = shelf.items.filter { item -> item.videoId?.let(seen::add) != false }
+        val items = shelf.items.filter { item ->
+            val song = item.videoId ?: return@filter true
+            if (!seen.add(song)) return@filter false
+            if (item.isVideo) return@filter true
+            val album = item.albumId
+            val cover = item.thumbnailUrl?.substringBefore('=')?.takeIf {
+                "googleusercontent.com/" in it || "ggpht.com/" in it
+            }
+            if (album?.let(albums::contains) == true || cover?.let(covers::contains) == true) return@filter false
+            album?.let(albums::add)
+            cover?.let(covers::add)
+            true
+        }
         shelf.copy(items = items).takeIf { items.isNotEmpty() }
     }
 }

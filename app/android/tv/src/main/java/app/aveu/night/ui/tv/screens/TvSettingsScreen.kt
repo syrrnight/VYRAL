@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.aveu.night.BuildConfig
@@ -39,7 +38,9 @@ import app.aveu.night.R
 import app.aveu.night.data.AppUpdateChecker
 import app.aveu.night.data.settings.AppSettings
 import app.aveu.night.data.stats.LiveListening
-import app.aveu.night.data.settings.PendingLibraryChanges
+import app.aveu.night.data.sources.SourceKind
+import app.aveu.night.data.sources.SourceConfig
+import app.aveu.night.data.sources.SourceRegistry
 import app.aveu.night.data.settings.TvSettings
 import app.aveu.night.ui.MainViewModel
 import app.aveu.night.ui.tv.TvAppMark
@@ -82,13 +83,13 @@ fun TvSettingsScreen(
     TvChromePinned()
     val signedIn by viewModel.signedIn.collectAsState()
     val account by viewModel.account.collectAsState()
-    val localOnlyMode by AppSettings.localOnlyMode.collectAsState()
     val offlineOnlyMode by AppSettings.offlineOnlyMode.collectAsState()
     val nightlyUpdates by AppSettings.nightlyUpdatesEnabled.collectAsState()
     val shareListening by LiveListening.enabled.collectAsState()
+    val sources by SourceRegistry.configs.collectAsState()
+    val signatureEnabled by AppSettings.signatureApiEnabled.collectAsState()
     val hideAiMusic by AppSettings.hideAiMusic.collectAsState()
     val downloadListenedSongs by AppSettings.downloadListenedSongs.collectAsState()
-    val pendingLibraryChanges by PendingLibraryChanges.changes.collectAsState()
 
     val automix by AppSettings.smartFadeEnabled.collectAsState()
     val automixModelStates by app.aveu.night.playback.smart.AutomixModels.states.collectAsState()
@@ -117,6 +118,10 @@ fun TvSettingsScreen(
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var sourceModel by remember { mutableStateOf<app.aveu.night.playback.smart.AutomixModels.Model?>(null) }
     var sourceDraft by remember { mutableStateOf("") }
+    var addonToConfigure by remember { mutableStateOf<SourceConfig?>(null) }
+    var addonUrl by remember { mutableStateOf("") }
+    var addonError by remember { mutableStateOf<String?>(null) }
+    var addonChecking by remember { mutableStateOf(false) }
     var invalidSource by remember { mutableStateOf(false) }
     var deleteModel by remember { mutableStateOf<app.aveu.night.playback.smart.AutomixModels.Model?>(null) }
     val update by AppUpdateChecker.available.collectAsState()
@@ -169,36 +174,6 @@ fun TvSettingsScreen(
                     onClick = onOpenAccount,
                 )
             }
-            item { TvListHeader("Library") }
-            item {
-                val pendingCount = pendingLibraryChanges.size
-                val localOnlySubtitle = stringResource(R.string.local_only_mode_subtitle)
-                val pendingSubtitle = if (pendingCount > 0) {
-                    pluralStringResource(R.plurals.local_only_pending_count, pendingCount, pendingCount)
-                } else {
-                    null
-                }
-                TvListRow(
-                    title = stringResource(R.string.local_only_mode),
-                    leadingIcon = SfIcons.Storage,
-                    value = onOff(localOnlyMode),
-                    onFocused = {
-                        blurb = listOfNotNull(localOnlySubtitle, pendingSubtitle).joinToString(" · ")
-                    },
-                    onClick = { AppSettings.setLocalOnlyMode(!localOnlyMode) },
-                )
-            }
-            item {
-                val offlineOnlySubtitle = stringResource(R.string.offline_only_mode_subtitle)
-                TvListRow(
-                    title = stringResource(R.string.offline_only_mode),
-                    leadingIcon = SfIcons.CloudOff,
-                    value = onOff(offlineOnlyMode),
-                    onFocused = { blurb = offlineOnlySubtitle },
-                    onClick = { AppSettings.setOfflineOnlyMode(!offlineOnlyMode) },
-                )
-            }
-
             item { TvListHeader("Playback") }
             item {
                 TvListRow(
@@ -448,6 +423,34 @@ fun TvSettingsScreen(
                 )
             }
 
+            item { TvListHeader("Sources") }
+            sources.filter { it.kind == SourceKind.YOUTUBE || it.kind == SourceKind.ADDON }.forEach { source ->
+                item(key = source.id) {
+                    val youtubeDetail = stringResource(R.string.youtube_music_source_detail)
+                    TvListRow(
+                        title = source.displayName,
+                        leadingIcon = if (source.kind == SourceKind.YOUTUBE) SfIcons.PlayCircle else SfIcons.Extension,
+                        value = if (source.isComplete) onOff(source.enabled) else "Off · setup required",
+                        onFocused = {
+                            blurb = when {
+                                source.kind == SourceKind.YOUTUBE -> youtubeDetail
+                                source.isComplete -> source.baseUrl.toHttpHostLabel()
+                                else -> "Enter an add-on URL to use this source."
+                            }
+                        },
+                        onClick = {
+                            if (source.isComplete) {
+                                SourceRegistry.setEnabled(source.id, !source.enabled)
+                            } else {
+                                addonToConfigure = source
+                                addonUrl = source.baseUrl
+                                addonError = null
+                            }
+                        },
+                    )
+                }
+            }
+
             item { TvListHeader("Connections") }
             item {
                 TvListRow(
@@ -458,6 +461,25 @@ fun TvSettingsScreen(
             }
 
             item { TvListHeader("Miscellaneous") }
+            item {
+                val detail = stringResource(R.string.artist_signatures_subtitle)
+                TvListRow(
+                    title = stringResource(R.string.artist_signatures),
+                    value = onOff(signatureEnabled),
+                    onFocused = { blurb = detail },
+                    onClick = { AppSettings.setSignatureApiEnabled(!signatureEnabled) },
+                )
+            }
+            item {
+                val detail = stringResource(R.string.offline_only_mode_subtitle)
+                TvListRow(
+                    title = stringResource(R.string.offline_only_mode),
+                    leadingIcon = SfIcons.CloudOff,
+                    value = onOff(offlineOnlyMode),
+                    onFocused = { blurb = detail },
+                    onClick = { AppSettings.setOfflineOnlyMode(!offlineOnlyMode) },
+                )
+            }
             item {
                 val title = stringResource(R.string.download_listened_songs)
                 val subtitle = stringResource(R.string.download_listened_songs_subtitle)
@@ -568,6 +590,54 @@ fun TvSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deleteModel = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    addonToConfigure?.let { addon ->
+        AlertDialog(
+            onDismissRequest = { if (!addonChecking) addonToConfigure = null },
+            title = { Text(addon.displayName) },
+            text = {
+                OutlinedTextField(
+                    value = addonUrl,
+                    onValueChange = { addonUrl = it; addonError = null },
+                    label = { Text("Add-on URL") },
+                    singleLine = true,
+                    enabled = !addonChecking,
+                    isError = addonError != null,
+                    supportingText = if (addonError != null) { { Text(addonError.orEmpty()) } } else null,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = addonUrl.isNotBlank() && !addonChecking,
+                    onClick = {
+                        addonChecking = true
+                        updateScope.launch {
+                            val result = SourceRegistry.identify(addonUrl.trim(), addon)
+                            val source = result.getOrNull()
+                            when {
+                                source?.kind != SourceKind.ADDON ->
+                                    addonError = result.exceptionOrNull()?.message ?: "This URL is not an audio add-on."
+                                source.requiresDifferentClientAuth ->
+                                    addonError = "This source requires authorization from another client."
+                                SourceRegistry.duplicateOf(source.baseUrl, addon.id) != null ->
+                                    addonError = "This source is already configured."
+                                else -> {
+                                    SourceRegistry.update(source.copy(enabled = true))
+                                    addonToConfigure = null
+                                }
+                            }
+                            addonChecking = false
+                        }
+                    },
+                ) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !addonChecking, onClick = { addonToConfigure = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }

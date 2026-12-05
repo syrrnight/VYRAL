@@ -10,14 +10,9 @@ struct Controls {
     touched: f64,
 }
 
-pub(super) struct Presentation {
-    pub chrome: f32,
-}
-
 pub(super) fn reset(ctx: &egui::Context) {
     ctx.data_mut(|data| {
         data.remove::<Controls>(egui::Id::unique("live-canvas-controls"));
-        data.remove::<String>(egui::Id::unique("live-canvas-source"));
     });
 }
 
@@ -112,32 +107,8 @@ fn frost(ui: &Ui, rect: Rect, clip: Rect, texture: egui::TextureId, top: f32, bo
     ui.painter().add(mesh);
 }
 
-pub(super) fn surface(app: &mut App, ui: &mut Ui, rect: Rect, now: f64) -> Option<Presentation> {
-    if !app.live_canvas
-        || !app.anim_canvas
-        || app
-            .playing_track()
-            .is_some_and(|track| app.shows_video(track))
-    {
-        reset(ui.ctx());
-        return None;
-    }
-    let track = app.shown().cloned()?;
-    let px = (rect.width() * ui.ctx().pixels_per_point()).min(1280.0) as u32;
-    let sprite = app.song_canvas(ui.ctx(), &track, px, rect.height() > rect.width())?;
-    let source_id = egui::Id::unique("live-canvas-source");
-    let source = format!("{}:{:?}", track.id, sprite.id);
-    if ui
-        .ctx()
-        .data(|data| data.get_temp::<String>(source_id))
-        .as_deref()
-        != Some(track.id.as_str())
-        && ui.input(|input| input.pointer.any_down())
-    {
-        return None;
-    }
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(source_id, track.id.clone()));
+pub(super) fn controls(app: &App, ui: &Ui, rect: Rect, now: f64) -> f32 {
+    let track = app.shown().map_or("", |track| track.id.as_str());
     let id = egui::Id::unique("live-canvas-controls");
     let response = widgets::named(
         ui.interact(rect, id.with("tap"), Sense::click()),
@@ -162,13 +133,13 @@ pub(super) fn surface(app: &mut App, ui: &mut Ui, rect: Rect, now: f64) -> Optio
         .ctx()
         .data(|data| data.get_temp::<Controls>(id).unwrap_or_default());
     let shown = controls.update(
-        &source,
+        track,
         now,
         app.playing(),
         app.canvas_auto_hide,
         busy,
         activity,
-        response.clicked(),
+        app.canvas_auto_hide && response.clicked(),
     );
     if shown && app.canvas_auto_hide && app.playing() && !busy {
         ui.ctx()
@@ -177,7 +148,16 @@ pub(super) fn surface(app: &mut App, ui: &mut Ui, rect: Rect, now: f64) -> Optio
             ));
     }
     ui.ctx().data_mut(|data| data.insert_temp(id, controls));
-    let chrome = theme::anim_bool(ui.ctx(), id.with("shown"), shown, 0.26);
+    theme::anim_bool(ui.ctx(), id.with("shown"), shown, 0.26)
+}
+
+pub(super) fn surface(app: &mut App, ui: &Ui, rect: Rect, now: f64, chrome: f32) -> bool {
+    if !app.live_canvas || !app.anim_canvas || app.playing_track().is_some_and(|track| app.shows_video(track)) {
+        return false;
+    }
+    let Some(track) = app.shown().cloned() else { return false };
+    let px = (rect.width() * ui.ctx().pixels_per_point()).min(1280.0) as u32;
+    let Some(sprite) = app.song_canvas(ui.ctx(), &track, px, rect.height() > rect.width()) else { return false };
     let clip = contained(rect, sprite.size);
     let blur = blurred(ui.ctx(), &sprite, now);
     ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
@@ -236,7 +216,7 @@ pub(super) fn surface(app: &mut App, ui: &mut Ui, rect: Rect, now: f64) -> Optio
     if app.np_tab != NpTab::Art {
         ui.painter().rect_filled(rect, 0.0, theme::shade(0.56));
     }
-    Some(Presentation { chrome })
+    true
 }
 
 pub(super) fn deck(
@@ -286,6 +266,7 @@ impl Controls {
             self.touched = now;
         }
         if !playing || !auto_hide {
+            self.shown = true;
             self.touched = now;
         } else if self.shown && now - self.touched >= 5.0 {
             self.shown = false;

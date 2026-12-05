@@ -1,7 +1,11 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::model::{Link, Thumb, Track};
 
 use crate::stream::Format;
 
@@ -16,6 +20,7 @@ const TIER: &str = "LOSSLESS";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const STREAM_TRIES: usize = 3;
+const MIN_LOSSY_UPGRADE_KBPS: u32 = 96;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Info {
@@ -39,6 +44,28 @@ impl Info {
 
     pub fn hires(&self) -> bool {
         self.lossless() && (self.sample_rate.is_some_and(|r| r > 48_000) || self.bit_depth.is_some_and(|b| b > 16))
+    }
+
+    pub fn playback_rank(&self) -> (bool, bool, bool, Option<u32>, Option<u32>, Option<u32>) {
+        (self.atmos, self.lossless(), self.hires(), self.bit_depth, self.sample_rate, self.bitrate_kbps)
+    }
+
+    pub fn is_upgrade_over(&self, playing: &Self) -> bool {
+        if playing.atmos {
+            return self.atmos && self.playback_rank() > playing.playback_rank();
+        }
+        if self.atmos {
+            return true;
+        }
+        if self.lossless() {
+            return !playing.lossless() || (self.hires(), self.bit_depth, self.sample_rate)
+                > (playing.hires(), playing.bit_depth, playing.sample_rate);
+        }
+        if playing.lossless() {
+            return false;
+        }
+        self.bitrate_kbps.zip(playing.bitrate_kbps)
+            .is_some_and(|(candidate, current)| candidate.saturating_sub(current) >= MIN_LOSSY_UPGRADE_KBPS)
     }
 
     pub fn badge(&self) -> &'static str {
@@ -67,6 +94,7 @@ pub struct Stream {
 
 pub struct Client {
     base: String,
+    key: String,
     manifest: tokio::sync::Mutex<Option<Manifest>>,
     searches: tokio::sync::Mutex<HashMap<String, Vec<Candidate>>>,
 }
@@ -82,6 +110,8 @@ struct Candidate {
     id: String,
     title: String,
     artist: String,
+    album: Option<String>,
+    artwork: Option<String>,
     duration: Option<u32>,
     quality: String,
     format: String,
@@ -96,14 +126,55 @@ impl Client {
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none_or(str::is_empty) {
             return None;
         }
-        Some(Self { base, manifest: Default::default(), searches: Default::default() })
+        let key = format!("{:x}", Sha256::digest(base.as_bytes()));
+        Some(Self { base, key, manifest: Default::default(), searches: Default::default() })
     }
 
     pub fn host(&self) -> String {
         host_of(&self.base)
     }
 
-    pub async fn find(&self, http: &reqwest::Client, track: &crate::model::Track, atmos: bool) -> anyhow::Result<Option<Stream>> {
+    pub async fn search_tracks(&self, http: &reqwest::Client, query: &str) -> anyhow::Result<Vec<Track>> {
+        let manifest = self.manifest(http).await?;
+        Ok(self.search(http, &manifest, query, false).await?.into_iter()
+            .filter(|row| matches_search_query(row, query))
+            .take(20).map(|row| Track {
+            id: format!("addon:{}:{}", self.key, URL_SAFE_NO_PAD.encode(row.id)),
+            title: row.title,
+            artists: (!row.artist.is_empty()).then(|| Link { name: row.artist, id: None }).into_iter().collect(),
+            album: row.album.map(|name| Link { name, id: None }),
+            duration: row.duration,
+            thumbs: row.artwork.map(|url| Thumb { url, width: 0, height: 0 }).into_iter().collect(),
+            track_nr: None,
+            plays: None,
+            music_video: false,
+            youtube_video: false,
+        }).collect())
+    }
+
+    pub fn owns(&self, id: &str) -> bool {
+        id.strip_prefix("addon:").and_then(|id| id.split_once(':')).is_some_and(|(key, _)| key == self.key)
+    }
+
+    pub async fn find(
+        &self, http: &reqwest::Client, track: &Track, atmos: bool, prefer_best: bool,
+        accept: impl Fn(&Stream) -> bool,
+    ) -> anyhow::Result<Option<Stream>> {
+        if track.id.starts_with("addon:") {
+            if !self.owns(&track.id) {
+                return Ok(None);
+            }
+            let encoded = track.id.rsplit_once(':').unwrap().1;
+            let id = String::from_utf8(URL_SAFE_NO_PAD.decode(encoded)?)?;
+            let cached = self.searches.lock().await.values().flatten().find(|row| row.id == id).cloned();
+            let row = cached.unwrap_or_else(|| Candidate {
+                id, title: track.title.clone(), artist: track.artist_line(),
+                album: None, artwork: None, duration: track.duration, quality: String::new(),
+                format: String::new(), atmos: false, stream_url: None,
+            });
+            let manifest = self.manifest(http).await?;
+            return Ok(self.stream(http, &manifest, &row, atmos).await?.filter(accept));
+        }
         let manifest = self.manifest(http).await?;
         let artist = track.artists.first().map(|a| a.name.clone()).unwrap_or_else(|| track.artist_line());
         let title = track.title.clone();
@@ -126,16 +197,27 @@ impl Client {
                     Err(e) => { last_err = Some(e); continue; }
                 };
                 let ranked = rank(candidates, &title, &artist, track.duration, prefer_atmos);
+                let mut best: Option<Stream> = None;
                 for candidate in ranked.into_iter().filter(|c| tried.insert(c.id.clone())).take(STREAM_TRIES) {
                     let stream_atmos = prefer_atmos && candidate.atmos;
                     match self.stream(http, &manifest, &candidate, stream_atmos).await {
-                        Ok(Some(s)) => return Ok(Some(s)),
-                        Ok(None) => {}
+                        Ok(Some(s)) if accept(&s) => {
+                            if !prefer_best || (atmos && s.info.atmos) || s.info.hires() {
+                                return Ok(Some(s));
+                            }
+                            if best.as_ref().is_none_or(|held| s.info.playback_rank() > held.info.playback_rank()) {
+                                best = Some(s);
+                            }
+                        }
+                        Ok(_) => {}
                         Err(e) => {
                             log::info!("hi-res: \"{}\" candidate {} skipped: {e:#}", track.title, candidate.id);
                             last_err = Some(e);
                         }
                     }
+                }
+                if best.is_some() {
+                    return Ok(best);
                 }
             }
         }
@@ -234,12 +316,23 @@ impl Client {
             anyhow::bail!("the addon's format isn't playable ({codec} {container} {mime})");
         };
         let mut size = json_size(&json);
+        let mut data = None;
         if size == 0 {
             size = content_size(http, &stated_url).await.unwrap_or(0);
         }
         if size == 0 {
-            log::info!("hi-res: stream size unknown for \"{}\", using ranged placeholder", candidate.title);
-            size = 512 * 1024 * 1024;
+            const MAX_BUFFER: usize = 128 * 1024 * 1024;
+            let mut response = http.get(&stated_url).header("User-Agent", USER_AGENT)
+                .timeout(REQUEST_TIMEOUT).send().await.and_then(reqwest::Response::error_for_status)
+                .map_err(reqwest::Error::without_url)?;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(reqwest::Error::without_url)? {
+                anyhow::ensure!(bytes.len() + chunk.len() <= MAX_BUFFER, "the addon file is too large to buffer");
+                bytes.extend_from_slice(&chunk);
+            }
+            anyhow::ensure!(!bytes.is_empty(), "the addon returned an empty audio file");
+            size = bytes.len() as u64;
+            data = Some(bytes);
         }
         let sample_rate = json.get("sampleRate").and_then(Value::as_f64).filter(|r| *r > 0.0).map(|r| if r < 1000.0 { (r * 1000.0) as u32 } else { r as u32 })
             .or_else(|| number_before(&label, "khz").map(|r| (r * 1000.0) as u32));
@@ -262,7 +355,7 @@ impl Client {
             size,
             duration_ms,
         };
-        Ok(Some(Stream { url: stated_url, size, duration_ms, format, info, data: None }))
+        Ok(Some(Stream { url: stated_url, size, duration_ms, format, info, data }))
     }
 
     fn endpoint(&self, segments: &[&str], params: &[(String, String)]) -> anyhow::Result<String> {
@@ -336,7 +429,8 @@ fn match_tier(options: &[String]) -> String {
 }
 
 fn candidate(v: &Value) -> Option<Candidate> {
-    let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+    let field = |name| v.get(name).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let id = field("id").unwrap_or("");
     let title = v.get("title").and_then(Value::as_str).unwrap_or("").trim();
     if id.is_empty() || title.is_empty() {
         return None;
@@ -345,12 +439,39 @@ fn candidate(v: &Value) -> Option<Candidate> {
         id: id.to_owned(),
         title: title.to_owned(),
         artist: v.get("artist").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
+        album: field("album").or_else(|| field("albumTitle")).map(str::to_owned),
+        artwork: field("artwork").or_else(|| field("artworkUrl")).or_else(|| field("artworkURL"))
+            .or_else(|| field("thumbnailUrl")).or_else(|| field("thumbnailURL"))
+            .or_else(|| field("albumArtworkUrl")).or_else(|| field("albumArtworkURL"))
+            .filter(|url| playable_url(url)).map(str::to_owned),
         duration: seconds(v.get("duration").unwrap_or(&Value::Null)),
         quality: v.get("audioQuality").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
         format: v.get("format").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
         atmos: json_is_atmos(v),
         stream_url: v.get("streamURL").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
     })
+}
+
+fn matches_search_query(candidate: &Candidate, query: &str) -> bool {
+    let terms: Vec<String> = query
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|term| !term.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if terms.is_empty() {
+        return true;
+    }
+    let words: std::collections::HashSet<String> = [
+        candidate.title.as_str(),
+        candidate.artist.as_str(),
+        candidate.album.as_deref().unwrap_or_default(),
+    ]
+    .into_iter()
+    .flat_map(|text| text.split(|character: char| !character.is_alphanumeric()))
+    .filter(|word| !word.is_empty())
+    .map(str::to_lowercase)
+    .collect();
+    terms.iter().all(|term| words.contains(term))
 }
 
 fn seconds(v: &Value) -> Option<u32> {
@@ -687,7 +808,8 @@ const VERSION_WORDS: &[&str] = &[
 ];
 
 async fn get_json(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
-    let response = http.get(url).timeout(REQUEST_TIMEOUT).header("Accept", "application/json").header("User-Agent", USER_AGENT).send().await?;
+    let response = http.get(url).timeout(REQUEST_TIMEOUT).header("Accept", "application/json").header("User-Agent", USER_AGENT)
+        .send().await.map_err(reqwest::Error::without_url)?;
     let status = response.status();
     if status == reqwest::StatusCode::NOT_FOUND {
         anyhow::bail!("not found");
@@ -699,19 +821,14 @@ async fn get_json(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
 }
 
 async fn content_size(http: &reqwest::Client, url: &str) -> Option<u64> {
-    if let Ok(response) = http.head(url).timeout(PROBE_TIMEOUT).header("User-Agent", USER_AGENT).send().await
-        && response.status().is_success()
-        && let Some(size) = response.content_length().filter(|n| *n > 0)
-    {
-        return Some(size);
+    let response = http.get(url).timeout(PROBE_TIMEOUT).header("User-Agent", USER_AGENT)
+        .header("Range", "bytes=0-0").header("Accept-Encoding", "identity")
+        .send().await.ok()?.error_for_status().ok()?;
+    if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        return response.headers().get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?
+            .rsplit_once('/')?.1.parse::<u64>().ok().filter(|size| *size > 0);
     }
-    let response = http.get(url).timeout(PROBE_TIMEOUT).header("User-Agent", USER_AGENT).header("Range", "bytes=0-0").header("Accept-Encoding", "identity").send().await.ok()?;
-    if let Some(range) = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok())
-        && let Some(total) = range.rsplit('/').next().and_then(|s| s.trim().parse::<u64>().ok())
-    {
-        return Some(total);
-    }
-    response.content_length().filter(|n| *n > 0)
+    response.content_length().filter(|size| *size > 0)
 }
 
 #[cfg(test)]
@@ -724,6 +841,27 @@ mod tests {
         assert_eq!(normalize_base("https://music.example/addon/manifest.json"), "https://music.example/addon");
         assert_eq!(normalize_base("https://music.example/addon/MANIFEST.JSON"), "https://music.example/addon");
         assert_eq!(normalize_base("https://music.example"), "https://music.example");
+    }
+
+    #[test]
+    fn artwork_url_fields_used_by_the_default_addons_are_loaded() {
+        for field in ["artworkURL", "albumArtworkURL", "thumbnailURL"] {
+            let mut row = serde_json::json!({"id": "track-1", "title": "No Surprises"});
+            row[field] = serde_json::json!("https://covers.example/no-surprises.jpg");
+            assert_eq!(candidate(&row).unwrap().artwork.as_deref(), Some("https://covers.example/no-surprises.jpg"));
+        }
+    }
+
+    #[test]
+    fn addon_search_discards_rows_missing_any_query_term() {
+        let row = |title: &str, artist: &str| Candidate {
+            id: "1".into(), title: title.into(), artist: artist.into(), album: None, artwork: None,
+            duration: None, quality: String::new(), format: String::new(), atmos: false, stream_url: None,
+        };
+        assert!(matches_search_query(&row("No Surprises", "Radiohead"), "Radiohead No Surprises"));
+        assert!(matches_search_query(&row("No Surprises - Remastered", "Radiohead"), "Radiohead No Surprises"));
+        assert!(!matches_search_query(&row("Creep", "Radiohead"), "Radiohead No Surprises"));
+        assert!(!matches_search_query(&row("No Surprises", "Juliana Chahayed"), "Radiohead No Surprises"));
     }
 
     #[test]
@@ -740,6 +878,8 @@ mod tests {
             id: "1".into(),
             title: title.into(),
             artist: "Carly Rae Jepsen".into(),
+            album: None,
+            artwork: None,
             duration: Some(200),
             quality: String::new(),
             format: String::new(),
@@ -758,6 +898,8 @@ mod tests {
             id: "1".into(),
             title: "Call Me Maybe".into(),
             artist: artist.into(),
+            album: None,
+            artwork: None,
             duration: Some(200),
             quality: String::new(),
             format: String::new(),
@@ -791,6 +933,33 @@ mod tests {
         assert_eq!(info("MP3", None, None).badge(), "High");
         let atmos = Info { atmos: true, ..info("EAC3", None, None) };
         assert_eq!(atmos.badge(), "Dolby Atmos");
+    }
+
+    #[test]
+    fn quality_upgrades_require_a_real_improvement_without_leaving_atmos() {
+        let info = |codec: &str, bitrate_kbps: Option<u32>, sample_rate: Option<u32>, bit_depth: Option<u32>, atmos: bool| Info {
+            source: "test".into(), host: "example.test".into(), codec: codec.into(), quality: String::new(),
+            bitrate_kbps, sample_rate, bit_depth, channels: None, atmos, size: 1, duration_ms: 1,
+        };
+        let youtube = info("Opus", Some(160), None, None, false);
+        assert!(info("AAC", Some(256), None, None, false).is_upgrade_over(&youtube));
+        assert!(!info("AAC", Some(255), None, None, false).is_upgrade_over(&youtube));
+        assert!(info("FLAC", None, None, None, false).is_upgrade_over(&youtube));
+        assert!(!info("AAC", Some(320), None, None, false).is_upgrade_over(&info("FLAC", None, None, None, false)));
+        assert!(!info("FLAC", None, None, None, false).is_upgrade_over(&info("EAC3", None, None, None, true)));
+        assert!(info("FLAC", None, Some(96_000), Some(24), false)
+            .is_upgrade_over(&info("FLAC", None, Some(44_100), Some(16), false)));
+        assert!(!info("FLAC", None, Some(44_100), Some(16), false)
+            .is_upgrade_over(&info("FLAC", None, Some(44_100), Some(16), false)));
+    }
+
+    #[test]
+    fn lossy_candidate_ranking_prefers_higher_bitrate() {
+        let info = |bitrate_kbps| Info {
+            source: "test".into(), host: "example.test".into(), codec: "AAC".into(), quality: String::new(),
+            bitrate_kbps, sample_rate: None, bit_depth: None, channels: None, atmos: false, size: 1, duration_ms: 1,
+        };
+        assert!(info(Some(320)).playback_rank() > info(Some(128)).playback_rank());
     }
 
     #[test]

@@ -1519,4 +1519,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Chia sẻ trạng thái nghe</string>
     <string name="share_listening_status_detail">Tính trình phát này vào số người đang nghe công khai trên aveu khi phát nhạc.</string>
+    <string name="navigation_text_size">Cỡ chữ điều hướng</string>
+    <string name="navigation_text_size_subtitle">Điều chỉnh cỡ nhãn thanh điều hướng dưới cùng độc lập với thanh và biểu tượng.</string>
+    <string name="search_source_all">Tất cả</string>
+    <string name="youtube_music_source_detail">Dùng YouTube Music cho âm thanh. Trang chủ, Radio và Tìm kiếm vẫn có thể dùng danh mục của dịch vụ.</string>
 </resources>

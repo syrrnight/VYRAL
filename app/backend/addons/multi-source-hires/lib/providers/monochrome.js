@@ -1,5 +1,4 @@
-import { describeAudioUrl, qualityLabel } from '../flac.js';
-import { searchCache, streamCache, probeCache } from '../cache.js';
+import { searchCache, streamCache } from '../cache.js';
 
 const PREFIX = 'mc';
 const INDEX = (process.env.MONOCHROME_INDEX_BASE_URL || 'https://tracks.monochrome.st').replace(/\/+$/, '');
@@ -78,24 +77,18 @@ export async function resolve(id) {
 
     return streamCache.wrap(`mc:${trackId}`, async () => {
         const url = `${INDEX}/track/${trackId}`;
-        const described = await probeCache.wrap(url, () => describeAudioUrl(url));
-        if (described?.error || described.codec !== 'flac' || !described.sampleRate || !described.bitDepth) {
-            return null;
-        }
-
+        // This source's track endpoint is a stable FLAC file URL. Do not make
+        // playback depend on the add-on edge runtime probing media bytes; aveu
+        // streams the file directly and reads technical details when available.
         return {
-            url: described.url,
+            url,
             codec: 'flac',
             container: 'flac',
             manifest: 'none',
             mimeType: 'audio/flac',
             encrypted: false,
-            sampleRate: described.sampleRate,
-            bitDepth: described.bitDepth,
-            ...(described.channels ? { channels: described.channels } : {}),
-            ...(described.bitrate ? { bitrate: described.bitrate } : {}),
             format: 'flac',
-            quality: qualityLabel(described),
+            quality: 'Lossless FLAC',
             provider: 'Monochrome',
         };
     });

@@ -74,6 +74,9 @@ object StreamResolver {
     @Volatile
     var premiumAudio: () -> Boolean = { false }
 
+    @Volatile
+    var youtubeEnabled: () -> Boolean = { true }
+
     /**
      * Drops the remembered stream URLs, so the next play of a track resolves
      * afresh — for a setting that changes which stream a resolve picks.
@@ -282,6 +285,7 @@ object StreamResolver {
 
     /** Resolve one specific rung, used by the low-latency start and later quality audition. */
     suspend fun resolveAtCeiling(videoId: String, ceilingKbps: Int): Stream {
+        check(youtubeEnabled()) { "YouTube Music playback is off in Sources." }
         init
 
         val key = ResolveKey(videoId, ceilingKbps.coerceAtLeast(1))
@@ -708,7 +712,9 @@ object StreamResolver {
         maxKbps: Int,
         requireM4a: Boolean = false,
     ): Stream {
+        check(youtubeEnabled()) { "YouTube Music downloads are off in Sources." }
         val stream = downloadStream(videoId, maxKbps, requireM4a)
+        check(stream.kbps in 1..maxKbps) { "No YouTube Music download fits the selected bitrate." }
         val allowed = if (requireM4a) setOf("m4a") else setOf("m4a", "webm")
         check(stream.downloadExtension in allowed) {
             "Can't save ${stream.mimeType} — try again"

@@ -1586,6 +1586,30 @@ class PlaybackService : MediaLibraryService() {
                 dataSpec.uri.getQueryParameter(AutomixAnalysisSource.OPUS_QUERY_PARAMETER),
             )
             if (!analysisRead) runBlocking(about) { DirectSourceGate.awaitOpen(videoId) }
+            if (!SourceRegistry.youtubeEnabled() && QualityUpgrade.forcedStream(dataSpec.uri) == null) {
+                if (analysisRead || dataSpec.uri.getQueryParameter(DIRECT_YOUTUBE_PARAMETER) == "1" ||
+                    AudioCache.heldByYouTube(dataSpec.key)
+                ) throw java.io.IOException("YouTube Music playback is off in Sources.")
+
+                val stream = StreamChoice.of(videoId)?.takeIf {
+                    StreamChoice.isSubstitute(videoId) &&
+                        it.sourceConfigId?.let { id -> SourceRegistry.config(id)?.enabled } != false
+                }
+                    ?: runBlocking(about) {
+                        withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                            SourceResolver.substituteForYouTube(SourceResolver.targetIn(dataSpec.uri))
+                        }
+                    }
+                    ?: throw java.io.IOException("No enabled source has this song.")
+                StreamChoice.remember(videoId, stream, substituted = true)
+                val sourceName = stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName } ?: "Source"
+                NerdStats.onSourceStream(videoId, stream.format, sourceName)
+                NerdStats.recordSource(videoId, sourceName)
+                return@Resolver dataSpec.buildUpon()
+                    .setUri(Uri.parse(stream.url))
+                    .setHttpRequestHeaders(stream.headers)
+                    .build()
+            }
             // An explicit rollback is not a preference for a different
             // candidate: it means this exact YouTube rendition, immediately.
             // Answer it before StreamChoice, the module race and a pending

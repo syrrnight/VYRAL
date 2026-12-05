@@ -124,10 +124,13 @@ internal val TAB_ICON_LABEL_GAP = 1.dp
 
 internal val TAB_ICON_SIZE = 18.dp
 
-/** The fixed-size tab label, independent of Android's system text scaling. */
+internal val LocalNavigationLabelScale = androidx.compose.runtime.compositionLocalOf { 1f }
+
 @Composable
-internal fun tabLabelStyle(): TextStyle =
-    MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, letterSpacing = 0.5.sp)
+internal fun tabLabelStyle(): TextStyle {
+    val scale = LocalNavigationLabelScale.current
+    return MaterialTheme.typography.labelSmall.copy(fontSize = (10f * scale).sp, letterSpacing = (.5f * scale).sp)
+}
 
 /**
  * The spring the selection indicator and the tab glyphs both travel on.

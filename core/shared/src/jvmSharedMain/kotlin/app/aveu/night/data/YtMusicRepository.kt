@@ -27,6 +27,8 @@ import app.aveu.night.data.model.UserPlaylist
 import app.aveu.night.data.model.VersionTimeMap
 import app.aveu.night.data.model.WatchTarget
 import app.aveu.night.data.model.withoutDuplicateSongs
+import app.aveu.night.data.model.deprioritizeIndianAndFunk
+import app.aveu.night.data.model.isLowPriorityMusic
 import app.aveu.night.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +88,7 @@ object YtMusicRepository {
      */
     suspend fun home(): Result<HomeFeed> = call("home") {
         val home = Innertube.browse("FEmusic_home")
-        HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
+        HomeFeed(InnertubeParser.parseHome(home).deprioritizeIndianAndFunk(), InnertubeParser.continuationToken(home))
     }
 
     /** Recently played is rendered independently, at the top of the Play page. */
@@ -94,7 +96,7 @@ object YtMusicRepository {
 
     /** Extra Play shelves are independently fetchable so each can appear as soon as it arrives. */
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> = call("home:$browseId") {
-        shelvesOf(browseId)
+        shelvesOf(browseId).deprioritizeIndianAndFunk()
     }
 
     suspend fun exploreContent(): Result<List<HomeShelf>> = call("explore:catalogue") {
@@ -102,17 +104,26 @@ object YtMusicRepository {
             val results = listOf("FEmusic_explore", "FEmusic_new_releases", "FEmusic_charts").map { id ->
                 async { homeSupplement(id).getOrNull().orEmpty() }
             }.awaitAll()
-            val shelves = results.flatten().filter { it.items.isNotEmpty() }.distinctBy { it.title.lowercase(Locale.ROOT) }
+            val shelves = results.flatten().filter { it.items.isNotEmpty() }
+                .distinctBy { it.title.lowercase(Locale.ROOT) }
+                .deprioritizeIndianAndFunk()
             check(shelves.isNotEmpty()) { "Explore couldn't load. Try again." }
-            val albums = shelves.flatMap(HomeShelf::items).mapNotNull(ShelfItem::browseId)
-                .filter { it.startsWith("MPRE") }.distinct().take(3)
-            val songsByAlbum = albums.map { id -> async { browseSongs(id).getOrNull()?.songs.orEmpty() } }.awaitAll()
-            val songs = buildList {
-                repeat(songsByAlbum.maxOfOrNull { it.size } ?: 0) { index ->
-                    songsByAlbum.forEach { albumSongs -> albumSongs.getOrNull(index)?.let(::add) }
+            val releases = shelves.asSequence().filterNot(HomeShelf::isLowPriorityMusic).flatMap { it.items.asSequence() }
+                .filter { it.browseId?.startsWith("MPRE") == true }
+                .distinctBy { it.browseId }
+                .distinctBy { it.subtitle.substringAfter(" • ").trim().lowercase(Locale.ROOT).ifBlank { it.browseId } }
+                .take(14)
+            val limit = Semaphore(6)
+            val tracks = releases.toList().mapNotNull { release ->
+                val id = release.browseId ?: return@mapNotNull null
+                async {
+                    limit.withPermit {
+                        browseSongs(id).getOrNull()?.songs?.firstOrNull()?.let { song ->
+                            ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null, albumId = id)
+                        }
+                    }
                 }
-            }.distinctBy(Song::videoId).take(72)
-            val tracks = songs.map { song -> ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null) }
+            }.awaitAll().filterNotNull()
             (if (tracks.isEmpty()) shelves else listOf(HomeShelf("Fresh tracks", tracks, layout = app.aveu.night.data.model.ShelfLayout.LIST)) + shelves)
                 .withoutDuplicateSongs()
         }
@@ -132,7 +143,7 @@ object YtMusicRepository {
     suspend fun moreHome(token: String): Result<HomeFeed> = call("home:more") {
         val response = Innertube.browseContinuation(token)
         HomeFeed(
-            shelves = InnertubeParser.parseHomeContinuation(response),
+            shelves = InnertubeParser.parseHomeContinuation(response).deprioritizeIndianAndFunk(),
             continuation = InnertubeParser.continuationToken(response),
         )
     }

@@ -301,7 +301,6 @@ private fun ColumnScope.NamePage(
 
 @Composable
 private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) {
-    val localOnly by AppSettings.localOnlyMode.collectAsStateWithLifecycle()
     val offlineOnly by AppSettings.offlineOnlyMode.collectAsStateWithLifecycle()
     val keepPlaylistsUpdated by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadListenedSongs by AppSettings.downloadListenedSongs.collectAsStateWithLifecycle()
@@ -316,6 +315,7 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
     val models by AppSettings.automixModelDownloadsEnabled.collectAsStateWithLifecycle()
     val appearance by AppSettings.themeMode.collectAsStateWithLifecycle()
     val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
+    val navigationTextScale by AppSettings.navigationTextScale.collectAsStateWithLifecycle()
     val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
     val showListScrollbar by AppSettings.showListScrollbar.collectAsStateWithLifecycle()
 
@@ -379,6 +379,14 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
             onValueChange = AppSettings::setNavigationBarScale,
         )
         SetupSlider(
+            title = stringResource(R.string.navigation_text_size),
+            subtitle = stringResource(R.string.navigation_text_size_subtitle),
+            value = navigationTextScale,
+            onValueChange = AppSettings::setNavigationTextScale,
+            range = .8f..1.4f,
+            steps = 5,
+        )
+        SetupSlider(
             title = stringResource(R.string.mini_player_size),
             subtitle = stringResource(R.string.mini_player_size_subtitle),
             value = miniPlayerScale,
@@ -433,12 +441,6 @@ private fun ColumnScope.PreferencesPage(onBack: () -> Unit, onNext: () -> Unit) 
             onCheckedChange = AppSettings::setCanvasOverCellular,
         )
         SetupToggle(
-            title = stringResource(R.string.local_only_mode),
-            subtitle = stringResource(R.string.onboarding_local_only_detail),
-            checked = localOnly,
-            onCheckedChange = AppSettings::setLocalOnlyMode,
-        )
-        SetupToggle(
             title = stringResource(R.string.offline_only_mode),
             subtitle = stringResource(R.string.onboarding_offline_only_detail),
             checked = offlineOnly,
@@ -484,6 +486,8 @@ private fun SetupSlider(
     subtitle: String,
     value: Float,
     onValueChange: (Float) -> Unit,
+    range: ClosedFloatingPointRange<Float> = 1f..1.4f,
+    steps: Int = 3,
 ) {
     Column(
         Modifier
@@ -516,8 +520,8 @@ private fun SetupSlider(
         Slider(
             value = value,
             onValueChange = onValueChange,
-            valueRange = 1f..1.4f,
-            steps = 3,
+            valueRange = range,
+            steps = steps,
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
                 activeTrackColor = Color.White,

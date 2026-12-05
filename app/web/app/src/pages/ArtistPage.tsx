@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { PlayIcon } from '@/components/icons/Transport';
 import { Artwork } from '@/components/music/Artwork';
@@ -11,6 +12,24 @@ import { useArtist, useYouTubeReady } from '@/data/music/queries';
 import type { ArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
 import { ArtistSkeleton } from '@/skeletons/PageSkeletons';
+
+function useArtistSignature(name: string | undefined) {
+  return useQuery({
+    queryKey: ['artist-signature', name],
+    enabled: !!name,
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const url = new URL('https://aveu-artist-signatures.syrrnight.workers.dev/v1/signatures');
+      url.searchParams.set('artist', name!);
+      const response = await fetch(url, { signal });
+      if (!response.ok) return null;
+      const result: { signatures?: { asset?: { url?: string } }[] } = await response.json();
+      const asset = result.signatures?.[0]?.asset?.url;
+      return typeof asset === 'string' && asset.startsWith('https://') ? asset : null;
+    },
+  }).data;
+}
 
 function luminance(color: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
@@ -62,6 +81,7 @@ export default function ArtistPage() {
   const { missing } = useYouTubeReady();
   const artist = useArtist(id);
   const apple = useAppleArtistArt(artist.data?.name);
+  const signature = useArtistSignature(artist.data?.name);
   const appleUngranted = useUngrantedAppleOrigins();
   const tint = useMemo<ArtworkColor | null>(
     () => (apple ? { background: apple.background, dark: luminance(apple.background) < 0.6 } : null),
@@ -100,6 +120,9 @@ export default function ArtistPage() {
         />
         <div className="absolute inset-x-0 bottom-6 flex flex-col items-center gap-1.5 px-(--body-gutter) text-center">
           <ArtistName name={data.name} apple={apple} />
+          {signature && (
+            <img src={signature} alt="" className="max-h-10 max-w-36 object-contain brightness-0 invert" />
+          )}
           {data.audience && <p className="type-callout-emphasized text-secondary">{data.audience}</p>}
           <button
             // The 56px key-colour play button.

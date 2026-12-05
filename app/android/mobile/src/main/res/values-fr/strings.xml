@@ -1614,4 +1614,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">Partager le statut de lecture</string>
     <string name="share_listening_status_detail">Inclure ce lecteur dans le compteur public des écoutes en cours sur aveu pendant la lecture de musique.</string>
+    <string name="navigation_text_size">Taille du texte de navigation</string>
+    <string name="navigation_text_size_subtitle">Redimensionnez les libellés de la barre de navigation inférieure indépendamment de la barre et des icônes.</string>
+    <string name="search_source_all">Tout</string>
+    <string name="youtube_music_source_detail">Utilisez YouTube Music pour le son. Accueil, Radio et Recherche peuvent aussi utiliser son catalogue.</string>
 </resources>

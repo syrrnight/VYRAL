@@ -25,6 +25,7 @@ pub enum Req {
     Mixes,
     Mood { browse_id: String, params: Option<String> },
     Search(String),
+    AddonSearch(String),
     RadioSearch(String),
     RadioSeeds,
     YoutubeSearch(String),
@@ -90,6 +91,7 @@ impl Req {
             Req::Mixes => "Loading mixes",
             Req::Mood { .. } => "Loading the mood",
             Req::Search(_) | Req::YoutubeSearch(_) => "Search",
+            Req::AddonSearch(_) => "Add-on search",
             Req::Suggest { .. } => "Suggest",
             Req::ForgetSearch(_) => "Removing the search",
             Req::Album { .. } => "Loading album",
@@ -156,6 +158,39 @@ pub struct SearchResults {
     pub albums: Vec<Card>,
     pub artists: Vec<Card>,
     pub playlists: Vec<Card>,
+}
+
+impl Explore {
+    pub fn keep_distinct_tracks(&mut self) {
+        let mut songs = std::collections::HashSet::new();
+        let mut albums = std::collections::HashSet::new();
+        let mut covers = std::collections::HashSet::new();
+        let mut keep = |track: &Track| {
+            if !songs.insert(track.id.clone()) { return false; }
+            if track.music_video || track.youtube_video { return true; }
+            let album = track.album.as_ref().map(|album| album.id.clone()
+                .unwrap_or_else(|| format!("{}:{}", track.artist_line().to_lowercase(), album.name.to_lowercase())));
+            let cover = track.thumbs.first().map(|thumb| thumb.url.split('=').next().unwrap_or_default())
+                .filter(|url| url.contains("googleusercontent.com/") || url.contains("ggpht.com/"));
+            if album.as_ref().is_some_and(|key| albums.contains(key)) || cover.is_some_and(|key| covers.contains(key)) {
+                return false;
+            }
+            albums.extend(album);
+            covers.extend(cover.map(str::to_owned));
+            true
+        };
+        self.fresh_tracks.retain(&mut keep);
+        self.top.retain(&mut keep);
+        for shelf in &mut self.shelves {
+            match &mut shelf.kind {
+                model::ShelfKind::Songs { tracks, .. } => tracks.retain(&mut keep),
+                model::ShelfKind::Cards(cards) => cards.retain(|card| match &card.target {
+                    Target::Song(track) => keep(track),
+                    _ => true,
+                }),
+            }
+        }
+    }
 }
 
 pub struct Collection {
@@ -243,6 +278,7 @@ pub enum Resp {
     Mixes(Result<Vec<Card>, String>),
     Mood(model::MoodPage),
     Search(SearchResults),
+    AddonSearch { query: String, tracks: Result<Vec<Track>, String> },
     YoutubeSearch { query: String, tracks: Result<Vec<Track>, String> },
     RadioSearch { query: String, tracks: Result<Vec<Track>, String> },
     RadioSeeds(Result<Vec<Track>, String>),
@@ -441,7 +477,7 @@ type SongCell = Arc<tokio::sync::OnceCell<Option<Track>>>;
 
 const PLAY_SONG_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
 const PREFETCH_SONG_WAIT: std::time::Duration = PLAY_SONG_WAIT;
-const HIRES_WAIT: std::time::Duration = std::time::Duration::from_secs(12);
+const HIRES_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 const PREFETCH_HEADROOM_BYTES: u64 = 2 * 1024 * 1024;
 const PREFETCH_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -467,6 +503,42 @@ pub struct Backend {
     automix_attempted: Arc<std::sync::Mutex<Option<u64>>>,
     songs: Arc<std::sync::Mutex<std::collections::HashMap<String, SongCell>>>,
     offline_only: Arc<std::sync::atomic::AtomicBool>,
+    youtube_disabled: Arc<std::sync::atomic::AtomicBool>,
+    download_quality: Arc<std::sync::RwLock<DownloadQuality>>,
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub enum DownloadQuality {
+    Standard,
+    #[default]
+    High,
+    Lossless,
+}
+
+impl DownloadQuality {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::High => "High",
+            Self::Lossless => "Lossless",
+        }
+    }
+
+    pub fn from_label(value: Option<&str>) -> Self {
+        match value {
+            Some("Standard") => Self::Standard,
+            Some("Lossless") => Self::Lossless,
+            _ => Self::High,
+        }
+    }
+
+    fn accepts(self, info: &hires::Info) -> bool {
+        match self {
+            Self::Standard => !info.lossless() && info.bitrate_kbps.is_some_and(|rate| rate <= 128),
+            Self::High => !info.lossless(),
+            Self::Lossless => info.lossless(),
+        }
+    }
 }
 
 impl Backend {
@@ -493,7 +565,7 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), upgrading: Default::default(), automix_attempted: Default::default(), songs: Default::default(), offline_only: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), upgrading: Default::default(), automix_attempted: Default::default(), songs: Default::default(), offline_only: Default::default(), youtube_disabled: Default::default(), download_quality: Default::default() };
         backend.audio.init_cast(backend.rt.handle().clone(), backend.http(), backend.wake.clone());
         backend.keep_signed_in();
         Ok(backend)
@@ -698,6 +770,7 @@ impl Backend {
                 Req::Mood { browse_id, .. } if browse_id == ytm::PODCASTS => Resp::Mood(ytm::podcasts(api, me).await?),
                 Req::Mood { browse_id, params } => Resp::Mood(ytm::mood_page(api, &browse_id, params.as_deref(), me).await?),
                 Req::Search(query) => self.search(query, me).await?,
+                Req::AddonSearch(query) => Resp::AddonSearch { tracks: self.search_addons(&query).await, query },
                 Req::RadioSearch(query) => {
                     let tracks = ytm::search_songs(api, &query, me).await.map_err(|e| format!("{e:#}"));
                     Resp::RadioSearch { query, tracks }
@@ -967,27 +1040,32 @@ impl Backend {
         let charts = charts.unwrap_or(ytm::Charts { top: Vec::new(), playlists: Vec::new(), artists: Vec::new() });
         let new = if shelves.is_empty() { ytm::new_albums(api, me).await.unwrap_or_default() } else { Vec::new() };
         anyhow::ensure!(!shelves.is_empty() || !new.is_empty() || !charts.top.is_empty() || !charts.playlists.is_empty(), "Explore couldn't load. Try again.");
-        let albums: Vec<_> = shelves.iter().flat_map(|s| match &s.kind { model::ShelfKind::Cards(c) => c.as_slice(), _ => &[] }).chain(new.iter())
-            .filter_map(|c| if let Target::Album(id) = &c.target { Some(id.clone()) } else { None }).take(3).collect();
-        let fresh = futures_util::future::join_all(albums.iter().map(|id| ytm::album(api, id))).await;
-        let fresh_by_album: Vec<Vec<Track>> = fresh.into_iter().filter_map(Result::ok)
-            .map(|album| album.tracks.into_iter().take(24).collect()).collect();
-        let mut seen = std::collections::HashSet::new();
-        let mut fresh_tracks = Vec::new();
-        for index in 0..fresh_by_album.iter().map(Vec::len).max().unwrap_or(0) {
-            for album_tracks in &fresh_by_album {
-                if let Some(track) = album_tracks.get(index).filter(|track| seen.insert(track.id.clone())) {
-                    fresh_tracks.push(track.clone());
-                }
-            }
-        }
-        Ok(Resp::Explore(Explore {
+        let mut seen_albums = std::collections::HashSet::new();
+        let mut seen_artists = std::collections::HashSet::new();
+        let albums: Vec<_> = shelves.iter().flat_map(|s| match &s.kind { model::ShelfKind::Cards(c) => c.as_slice(), _ => &[] })
+            .chain(new.iter())
+            .filter_map(|card| {
+                let Target::Album(id) = &card.target else { return None };
+                let artist = card.links.first().map(|link| link.id.clone().unwrap_or_else(|| link.name.to_lowercase()))
+                    .unwrap_or_else(|| card.subtitle.trim().to_lowercase());
+                (seen_albums.insert(id) && (artist.is_empty() || seen_artists.insert(artist))).then(|| id.clone())
+            })
+            .take(14).collect();
+        use futures_util::{StreamExt, stream};
+        let fresh_tracks = stream::iter(albums.into_iter().map(|id| async move {
+            let album = ytm::album(api, &id).await.ok()?;
+            album.tracks.into_iter().next()
+        }))
+            .buffered(6).filter_map(std::future::ready).collect().await;
+        let mut explore = Explore {
             shelves,
             new_albums: popular_new_albums(&new, &charts.artists, preferred_artists),
             charts: charts.playlists,
             top: charts.top,
             fresh_tracks,
-        }))
+        };
+        explore.keep_distinct_tracks();
+        Ok(Resp::Explore(explore))
     }
 
     async fn search(&self, query: String, me: bool) -> anyhow::Result<Resp> {
@@ -1005,6 +1083,23 @@ impl Backend {
             playlists: pl.unwrap_or_default(),
             query,
         }))
+    }
+
+    async fn search_addons(&self, query: &str) -> Result<Vec<Track>, String> {
+        let clients = self.hires.read().unwrap().clone();
+        if clients.is_empty() {
+            return Err("Enable an add-on in Settings → Sources.".to_owned());
+        }
+        let results = futures_util::future::join_all(clients.iter().map(|client| async {
+            client.search_tracks(&self.http(), query).await
+        })).await;
+        if results.iter().all(Result::is_err) {
+            return Err("The enabled add-ons could not be reached.".to_owned());
+        }
+        let mut rows: Vec<_> = results.into_iter().flatten().map(Vec::into_iter).collect();
+        let mut seen = std::collections::HashSet::new();
+        Ok((0..20).flat_map(|_| rows.iter_mut().filter_map(Iterator::next).collect::<Vec<_>>())
+            .filter(|track| seen.insert(track.id.clone())).collect())
     }
 
     async fn library(&self) -> anyhow::Result<Resp> {
@@ -1208,17 +1303,20 @@ impl Backend {
         }
         let video_id = video_id.as_str();
         let at = from.map_or(at, |from| self.api.version_position(from, video_id, at));
-        *self.current.lock().unwrap() = Some((video_id.to_owned(), shared.clone()));
-        log::debug!("play {video_id} (gen {generation}): stream open in {:?}", t0.elapsed());
-        if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation {
-            shared.cancel();
-            return Ok(());
+        {
+            let mut current = self.current.lock().unwrap();
+            if self.audio.status.wanted_gen.load(Ordering::Acquire) != generation {
+                shared.cancel();
+                return Ok(());
+            }
+            *current = Some((video_id.to_owned(), shared.clone()));
         }
+        log::debug!("play {video_id} (gen {generation}): stream open in {:?}", t0.elapsed());
 
         if !self.is_offline_only() && let Some(cast) = self.audio.cast().filter(|cast| cast.active()) {
             let track = meta.clone().ok_or_else(|| anyhow::anyhow!("No track metadata for casting"))?;
             cast.load(track, shared, at, generation).await?;
-            if report && self.is_logged_in() && reports_plays() && !self.is_offline_only() {
+            if !video_id.starts_with("addon:") && report && self.is_logged_in() && reports_plays() && !self.is_offline_only() {
                 let this = self.clone();
                 let id = video_id.to_owned();
                 self.rt.spawn(async move {
@@ -1237,7 +1335,7 @@ impl Backend {
         let upgrade = meta.as_ref().filter(|track| track.id == video_id && shared.info.is_none() && crate::downloads::path(video_id).is_none()).cloned();
         let automix_track = meta.filter(eligible);
         let this = self.clone();
-        let report = (report && self.is_logged_in() && reports_plays() && !self.is_offline_only()).then(|| (self.clone(), video_id.to_owned()));
+        let report = (!video_id.starts_with("addon:") && report && self.is_logged_in() && reports_plays() && !self.is_offline_only()).then(|| (self.clone(), video_id.to_owned()));
         let open = move || -> anyhow::Result<crate::audio::TrackDecoder> {
             let mut d = stream::decoder(shared.clone(), seek).map_err(|error|
                 shared.error().map_or(error, |cause| anyhow::anyhow!("Unable to load audio: {cause}"))
@@ -1412,14 +1510,7 @@ impl Backend {
             return Ok(shared);
         }
         anyhow::ensure!(!self.is_offline_only(), "Download this song before using Offline Only mode");
-        let (source, s) = match self.resolve_youtube(video_id, false).await {
-            Ok(stream) => stream,
-            Err(error) => {
-                let Some(track) = track.filter(|track| !prefetch && track.id == video_id) else { return Err(error) };
-                let Some(stream) = self.find_hires(track).await else { return Err(error) };
-                (Source::HiRes, stream)
-            }
-        };
+        let (source, s) = self.resolve_audio(video_id, false, track.filter(|track| (!prefetch || video_id.starts_with("addon:")) && track.id == video_id)).await?;
         if let Some(data) = s.data {
             return Ok(Shared::from_bytes_with_format(data, s.duration_ms, s.loudness_db, s.format, s.info));
         }
@@ -1433,6 +1524,33 @@ impl Backend {
             s.ranging,
         ));
         Ok(shared)
+    }
+
+    async fn resolve_audio(&self, video_id: &str, best: bool, track: Option<&Track>) -> anyhow::Result<(Source, ResolvedStream)> {
+        if video_id.starts_with("addon:") {
+            return match self.resolve_from(Source::HiRes, video_id, track).await {
+                Ok(stream) => Ok((Source::HiRes, stream)),
+                Err(error) => {
+                    let sources = self.hires.read().unwrap().clone();
+                    let Some(track) = track.filter(|track| sources.iter().any(|source| source.owns(&track.id))) else {
+                        return Err(error);
+                    };
+                    let Some(duration) = track.duration else { return Err(error) };
+                    let mut recording = track.clone();
+                    recording.id.clear();
+                    self.from_hires(&sources, &recording, None, Some(u64::from(duration) * 1000)).await
+                        .map(|stream| (Source::HiRes, stream)).ok_or(error)
+                }
+            };
+        }
+        match self.resolve_youtube(video_id, best).await {
+            Ok(stream) => Ok(stream),
+            Err(error) => {
+                let Some(track) = track else { return Err(error) };
+                let Some(stream) = self.find_hires(track).await else { return Err(error) };
+                Ok((Source::HiRes, stream))
+            }
+        }
     }
 
     fn refresher(&self, source: Source, video_id: &str, format: stream::Format, size: u64, track: Option<Track>) -> stream::Refresh {
@@ -1449,25 +1567,62 @@ impl Backend {
     }
 
     async fn download(&self, t: &Track, for_video: Option<String>) -> anyhow::Result<PathBuf> {
+        let quality = *self.download_quality.read().unwrap();
         static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
         let _slot = SLOTS.acquire().await?;
-        let (source, s) = self.resolve_youtube(&t.id, true).await?;
+        let youtube = match quality {
+            _ if t.id.starts_with("addon:") => None,
+            DownloadQuality::Standard => {
+                let source = Source::VisionOs(innertube::AudioTier::Standard);
+                self.resolve_from(source, &t.id, None).await.ok().map(|stream| (source, stream))
+            }
+            DownloadQuality::High => self.resolve_youtube(&t.id, true).await.ok(),
+            DownloadQuality::Lossless => None,
+        };
+        let (source, s) = if let Some(stream) = youtube {
+            stream
+        } else {
+            let sources = self.hires.read().unwrap().clone();
+            let found = self.from_hires(&sources, t, Some(quality), None).await;
+            (Source::HiRes, found.ok_or_else(|| anyhow::anyhow!("No source has a {} download for this song", quality.label()))?)
+        };
         log::info!("download {}: {} bytes from {source:?}", t.id, s.size);
-        let shared = Shared::new(s.size, s.duration_ms, s.loudness_db, s.format.clone(), s.info, false);
-        stream::download(self.http(), s.url, s.user_agent, shared.clone(), Some(self.refresher(source, &t.id, s.format, s.size, None)), s.ranging).await;
-        if let Some(e) = shared.error() {
-            anyhow::bail!("{e}");
-        }
-        let audio = shared.bytes().ok_or_else(|| anyhow::anyhow!("the download stopped early"))?;
+        let audio = if let Some(data) = s.data {
+            data
+        } else {
+            let shared = Shared::new(s.size, s.duration_ms, s.loudness_db, s.format.clone(), s.info, false);
+            let refresh = match source {
+                Source::HiRes => {
+                    let (this, track, format, size) = (self.clone(), t.clone(), s.format, s.size);
+                    let refresh: stream::Refresh = Arc::new(move || {
+                        let (this, track, format) = (this.clone(), track.clone(), format.clone());
+                        Box::pin(async move {
+                            let sources = this.hires.read().unwrap().clone();
+                            let next = this.from_hires(&sources, &track, Some(quality), None).await.ok_or_else(|| anyhow::anyhow!("The download is no longer available"))?;
+                            anyhow::ensure!(next.format == format && next.size == size, "The download stream changed format or size");
+                            Ok(next.url)
+                        })
+                    });
+                    refresh
+                }
+                _ => self.refresher(source, &t.id, s.format, s.size, None),
+            };
+            stream::download(self.http(), s.url, s.user_agent, shared.clone(), Some(refresh), s.ranging).await;
+            if let Some(e) = shared.error() {
+                anyhow::bail!("{e}");
+            }
+            shared.bytes().ok_or_else(|| anyhow::anyhow!("the download stopped early"))?
+        };
         let cover = match model::pick(&t.thumbs, 120).map(|u| sized(u, 1200)) {
             Some(url) => async { self.http().get(url).send().await?.error_for_status()?.bytes().await }.await.ok().map(|b| b.to_vec()),
             None => None,
         };
-        let (t, duration_ms, loudness) = (t.clone(), shared.duration_ms, shared.loudness_db);
+        let (t, duration_ms, loudness) = (t.clone(), s.duration_ms, s.loudness_db);
         tokio::task::spawn_blocking(move || crate::downloads::save(&t, &audio, duration_ms, loudness, cover, for_video)).await?
     }
 
     async fn resolve_youtube(&self, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
+        anyhow::ensure!(!self.youtube_disabled.load(Ordering::Relaxed), "YouTube Music playback is off and no enabled add-on has this track");
         if best
             && !self.jsc.ready()
             && let Some(session) = self.api.account()
@@ -1511,6 +1666,7 @@ impl Backend {
     }
 
     async fn resolve_from(&self, source: Source, video_id: &str, track: Option<&Track>) -> anyhow::Result<ResolvedStream> {
+        anyhow::ensure!(matches!(source, Source::HiRes) || !self.youtube_disabled.load(Ordering::Relaxed), "YouTube Music playback is off in Sources");
         let plain = |s: innertube::Stream, ua: &str| ResolvedStream {
             url: s.url,
             size: s.size,
@@ -1538,42 +1694,57 @@ impl Backend {
                 let track = track.ok_or_else(|| anyhow::anyhow!("no song to look up"))?;
                 let sources = self.hires.read().unwrap().clone();
                 anyhow::ensure!(!sources.is_empty(), "no hi-res source is set");
-                self.from_hires(&sources, track).await.ok_or_else(|| anyhow::anyhow!("no hi-res source has a copy"))?
+                self.from_hires(&sources, track, None, None).await.ok_or_else(|| anyhow::anyhow!("no hi-res source has a copy"))?
             }
         })
     }
 
-    async fn from_hires(&self, sources: &[Arc<hires::Client>], track: &Track) -> Option<ResolvedStream> {
+    async fn from_hires(
+        &self, sources: &[Arc<hires::Client>], track: &Track, quality: Option<DownloadQuality>,
+        upgrade_duration: Option<u64>,
+    ) -> Option<ResolvedStream> {
         let atmos = self.atmos.load(Ordering::Relaxed);
         let mut tasks = tokio::task::JoinSet::new();
-        for client in sources {
+        for client in sources.iter().filter(|client| !track.id.starts_with("addon:") || client.owns(&track.id)) {
             let (http, track, client) = (self.http(), track.clone(), client.clone());
             tasks.spawn(async move {
-                let found = client.find(&http, &track, atmos).await;
+                let found = client.find(&http, &track, atmos, upgrade_duration.is_some(), |stream| {
+                    quality.is_none_or(|quality| quality.accepts(&stream.info))
+                        && upgrade_duration.is_none_or(|expected| {
+                            stream.duration_ms > 0 && expected.abs_diff(stream.duration_ms) <= 2_000
+                        })
+                }).await;
                 (client, found)
             });
         }
-        while let Some(joined) = tasks.join_next().await {
+
+        let deadline = tokio::time::Instant::now() + HIRES_WAIT;
+        let mut best = None;
+        while let Ok(Some(joined)) = tokio::time::timeout_at(deadline, tasks.join_next()).await {
             match joined {
                 Ok((_, Ok(Some(found)))) => {
-                    return Some(ResolvedStream {
-                        url: found.url,
-                        size: found.size,
-                        duration_ms: found.duration_ms,
-                        user_agent: hires::USER_AGENT.to_owned(),
-                        loudness_db: None,
-                        format: found.format,
-                        info: Some(found.info),
-                        ranging: stream::Ranging::Header,
-                        data: found.data,
-                    });
+                    let is_final = upgrade_duration.is_none() || found.info.atmos;
+                    if best.as_ref().is_none_or(|current: &hires::Stream| found.info.playback_rank() > current.info.playback_rank()) {
+                        best = Some(found);
+                    }
+                    if is_final { break; }
                 }
                 Ok((client, Ok(None))) => log::info!("hi-res {}: no copy of \"{}\"", client.host(), track.title),
                 Ok((client, Err(e))) => log::info!("hi-res {}: {e:#}", client.host()),
                 Err(e) => log::info!("hi-res: a lookup stopped: {e}"),
             }
         }
-        None
+        best.map(|found| ResolvedStream {
+            url: found.url,
+            size: found.size,
+            duration_ms: found.duration_ms,
+            user_agent: hires::USER_AGENT.to_owned(),
+            loudness_db: None,
+            format: found.format,
+            info: Some(found.info),
+            ranging: stream::Ranging::Header,
+            data: found.data,
+        })
     }
 
     pub fn warm_signed_in(&self) {
@@ -1615,6 +1786,7 @@ impl Backend {
     }
 
     async fn video_file(&self, id: &str, height: u32) -> anyhow::Result<crate::motion::Clip> {
+        anyhow::ensure!(!self.youtube_disabled.load(Ordering::Relaxed), "YouTube Music playback is off in Sources");
         let dir = std::env::temp_dir().join("aveu-video");
         let path = dir.join(format!("{id}-{height}.mp4"));
         if path.exists() {
@@ -1716,7 +1888,7 @@ impl Backend {
             return None;
         }
         let sources = self.hires.read().unwrap().clone();
-        tokio::time::timeout(HIRES_WAIT, self.from_hires(&sources, track)).await.ok().flatten()
+        self.from_hires(&sources, track, None, None).await
     }
 
     pub fn check_quality_upgrade(&self, generation: u64, track: Track) {
@@ -1753,17 +1925,47 @@ impl Backend {
             return Ok(());
         }
         let matches_track = |stream: &ResolvedStream| stream.duration_ms > 0 && expected.abs_diff(stream.duration_ms) <= 2_000;
+        let mut lookup_track = track.clone();
+        if lookup_track.id.starts_with("addon:") {
+            lookup_track.id.clear();
+        }
+        let playing_info = active.info.clone().unwrap_or_else(|| {
+            let codec = match &active.format {
+                stream::Format::Aac => "AAC".to_owned(),
+                stream::Format::Opus => "Opus".to_owned(),
+                stream::Format::File { hint, .. } => hint.to_ascii_uppercase(),
+                stream::Format::Pcm { .. } => "PCM".to_owned(),
+            };
+            hires::Info {
+                source: "YouTube Music".into(),
+                host: "music.youtube.com".into(),
+                codec,
+                quality: "High".into(),
+                bitrate_kbps: active.total.saturating_mul(8).checked_div(expected)
+                    .and_then(|kbps| u32::try_from(kbps).ok()),
+                sample_rate: None,
+                bit_depth: None,
+                channels: None,
+                atmos: false,
+                size: active.total,
+                duration_ms: expected,
+            }
+        });
         let hires = if track.music_video || track.youtube_video {
             None
         } else {
-            self.find_hires(track).await.filter(|stream|
-                matches_track(stream) && stream.info.as_ref().is_some_and(|info| info.lossless() || info.atmos)
-            )
+            let sources = self.hires.read().unwrap().clone();
+            self.from_hires(&sources, &lookup_track, None, Some(expected)).await.filter(|stream| {
+                stream.info.as_ref().is_some_and(|next| next.is_upgrade_over(&playing_info))
+            })
         };
         if !current() { return Ok(()) }
         let (source, candidate) = if let Some(hires) = hires {
             (Source::HiRes, hires)
         } else {
+            if track.id.starts_with("addon:") || active.info.as_ref().is_some_and(|info| info.lossless() || info.atmos) {
+                return Ok(());
+            }
             let (source, mut stream) = if self.hq.load(Ordering::Relaxed) && self.api.account().is_some() {
                 self.resolve_youtube(&track.id, true).await?
             } else {
@@ -1859,6 +2061,15 @@ impl Backend {
             log::warn!("hi-res sources: {rejected} entry(s) aren't http(s) links and were skipped");
         }
         *self.hires.write().unwrap() = clients;
+    }
+
+    pub fn set_youtube_music_enabled(&self, enabled: bool) {
+        self.youtube_disabled.store(!enabled, Ordering::Relaxed);
+        self.prefetched.lock().unwrap().take();
+    }
+
+    pub fn set_download_quality(&self, quality: DownloadQuality) {
+        *self.download_quality.write().unwrap() = quality;
     }
 
     async fn like_many(&self, ids: Vec<String>, like: bool) -> anyhow::Result<Resp> {

@@ -308,6 +308,17 @@ pub enum VideoState {
     Failed,
 }
 
+const VIDEO_START_HEIGHT: u32 = 360;
+
+impl VideoState {
+    fn prepare(&mut self, ctx: &egui::Context, clock: &std::sync::Arc<crate::audio::AudioStatus>) {
+        if let Self::Saved(clip) = self {
+            let video = crate::motion::video(ctx, clip.path.clone(), clock.clone());
+            *self = Self::Playing { view: MotionView::new(video, 0), duration: clip.duration };
+        }
+    }
+}
+
 impl Drop for MotionView {
     fn drop(&mut self) {
         self.motion.stop();
@@ -376,6 +387,9 @@ pub struct App {
     home_station_pending: Option<(crate::top_picks::Destination, u64)>,
     explore: Option<Explore>,
     search: Option<SearchResults>,
+    search_addons_only: bool,
+    addon_search_asked: Option<String>,
+    addon_search_results: Option<(String, Result<Vec<Track>, String>)>,
     lists: Lists,
     artist: Option<ArtistPage>,
     library: Option<Library>,
@@ -434,6 +448,7 @@ pub struct App {
     apple_covers: std::collections::HashMap<String, Option<crate::canvas::Artwork>>,
     song_covers: std::collections::HashMap<String, Option<Track>>,
     video: Option<(String, Option<VideoState>)>,
+    video_upgrade: Option<VideoState>,
     next_as: Option<Track>,
     video_of: Option<(String, Option<Track>)>,
     video_wanted: bool,
@@ -449,6 +464,8 @@ pub struct App {
     signature_missed: std::collections::HashMap<String, std::time::Instant>,
     signature_waiting: std::collections::HashSet<String>,
     hires_sources: Vec<String>,
+    youtube_music_enabled: bool,
+    download_quality: crate::backend::DownloadQuality,
     hires_adding: bool,
     hires_draft: String,
     hires_focus: bool,
@@ -653,6 +670,10 @@ impl App {
             }
         }
         backend.set_hires_source(&hires_sources.join("\n"));
+        let youtube_music_enabled = get("youtube_music_enabled").is_none_or(|v| v == "1");
+        backend.set_youtube_music_enabled(youtube_music_enabled);
+        let download_quality = crate::backend::DownloadQuality::from_label(get("download_quality").as_deref());
+        backend.set_download_quality(download_quality);
         let prefer_atmos = get("prefer_atmos").is_none_or(|v| v == "1");
         let onboarding_complete = get("onboarding_complete").is_some_and(|v| v == "1");
         backend.set_prefer_atmos(prefer_atmos);
@@ -732,6 +753,9 @@ impl App {
             home_station_pending: None,
             explore: None,
             search: None,
+            search_addons_only: false,
+            addon_search_asked: None,
+            addon_search_results: None,
             lists: Lists::default(),
             artist: None,
             library: None,
@@ -830,7 +854,7 @@ impl App {
             update_announced: false,
             nightly_updates: get("nightly_updates").is_some_and(|v| v == "1"),
             listening_presence: crate::live_listening::ListeningPresence::new(
-                get("share_listening_status").is_some_and(|v| v == "1"),
+                get("share_listening_status").is_none_or(|v| v == "1"),
             ),
             notes_dialog: None,
             whats_new: {
@@ -859,6 +883,7 @@ impl App {
             apple_covers: Default::default(),
             song_covers: Default::default(),
             video: None,
+            video_upgrade: None,
             next_as: None,
             video_of: None,
             video_wanted: false,
@@ -878,6 +903,8 @@ impl App {
             signature_missed: Default::default(),
             signature_waiting: Default::default(),
             hires_sources,
+            youtube_music_enabled,
+            download_quality,
             hires_adding: false,
             hires_draft: String::new(),
             hires_focus: false,
@@ -1146,6 +1173,7 @@ impl App {
             Page::New => Some(Req::Explore(self.preferred_artist_ids())),
             Page::Search(q)
                 if !self.offline_only
+                    && !self.search_addons_only
                     && !q.trim().is_empty()
                     && self.search.as_ref().is_none_or(|s| &s.query != q) =>
             {
@@ -1379,24 +1407,26 @@ impl App {
             .map(|t| t.id.clone())
         else {
             self.video = None;
+            self.video_upgrade = None;
             return None;
         };
         if self.video.as_ref().is_none_or(|(v, _)| *v != id) {
             self.backend.request(Req::Video {
                 id: id.clone(),
-                height: self.video_height,
+                height: self.video_height.min(VIDEO_START_HEIGHT),
             });
             self.video = Some((id, None));
+            self.video_upgrade = None;
             return None;
         }
-        let state = self.video.as_mut()?.1.as_mut()?;
-        if let VideoState::Saved(clip) = state {
-            let video = crate::motion::video(ctx, clip.path.clone(), self.audio.status.clone());
-            *state = VideoState::Playing {
-                view: MotionView::new(video, 0),
-                duration: clip.duration,
-            };
+        if let Some(upgrade) = self.video_upgrade.as_mut() {
+            upgrade.prepare(ctx, &self.audio.status);
+            if matches!(upgrade, VideoState::Playing { view, .. } if view.motion.latest().is_some()) {
+                self.video.as_mut()?.1 = self.video_upgrade.take();
+            }
         }
+        let state = self.video.as_mut()?.1.as_mut()?;
+        state.prepare(ctx, &self.audio.status);
         let VideoState::Playing { view, .. } = state else {
             return None;
         };
@@ -1417,7 +1447,7 @@ impl App {
     }
 
     fn shows_video(&self, track: &Track) -> bool {
-        crate::motion::supported()
+        self.youtube_music_enabled && crate::motion::supported()
             && (track.youtube_video || (self.show_music_videos && track.music_video))
     }
 
@@ -1444,7 +1474,10 @@ impl App {
 
     pub fn set_video_height(&mut self, height: u32) {
         self.video_height = height;
-        self.video = None;
+        self.video_upgrade = None;
+        if let Some((id, _)) = self.video.as_ref() {
+            self.backend.request(Req::Video { id: id.clone(), height });
+        }
     }
 
     fn motion_sprite(
@@ -2081,6 +2114,8 @@ impl eframe::App for App {
         storage.set_string("reactive_bg", b(self.reactive_bg));
         storage.set_string("signature_api", self.signature_api.clone());
         storage.set_string("hires_source", self.hires_sources.join("\n"));
+        storage.set_string("youtube_music_enabled", b(self.youtube_music_enabled));
+        storage.set_string("download_quality", self.download_quality.label().to_owned());
         storage.set_string("hires_default_initialized", b(true));
         storage.set_string("hires_addon_pack_v1", b(true));
         storage.set_string("prefer_atmos", b(self.prefer_atmos));

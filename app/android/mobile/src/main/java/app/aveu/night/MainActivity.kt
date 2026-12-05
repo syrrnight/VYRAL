@@ -279,6 +279,7 @@ import app.aveu.night.ui.components.FloatingBarsTapGuard
 import app.aveu.night.ui.components.BottomTab
 import app.aveu.night.ui.components.FLOATING_BAR_MAX_WIDTH
 import app.aveu.night.ui.components.FloatingBottomBar
+import app.aveu.night.ui.components.LocalNavigationLabelScale
 import app.aveu.night.ui.components.GlassNavBar
 import app.aveu.night.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import app.aveu.night.ui.components.FrostedTopBar
@@ -592,6 +593,7 @@ private fun AveuApp(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
     val navigationBarScale by AppSettings.navigationBarScale.collectAsStateWithLifecycle()
+    val navigationTextScale by AppSettings.navigationTextScale.collectAsStateWithLifecycle()
     val miniPlayerScale by AppSettings.miniPlayerScale.collectAsStateWithLifecycle()
     val baseDensity = LocalDensity.current
     val navigationBarDensity = remember(baseDensity, navigationBarScale) {
@@ -3917,7 +3919,7 @@ private fun AveuApp(
                                 sourceSwitcher = {
                                     SegmentedControl(
                                         options = listOf(
-                                            stringResource(R.string.search_source_youtube),
+                                            stringResource(R.string.search_source_all),
                                             stringResource(R.string.library),
                                             stringResource(R.string.search_source_addons),
                                         ),
@@ -4558,7 +4560,10 @@ private fun AveuApp(
                     // component they are stacked to imitate: the now playing
                     // controls dock into the tab bar rather than riding above it,
                     // and the pair folds together on scroll. See [GlassNavBar].
-                    CompositionLocalProvider(LocalDensity provides navigationBarDensity) { GlassNavBar(
+                    CompositionLocalProvider(
+                        LocalDensity provides navigationBarDensity,
+                        LocalNavigationLabelScale provides navigationTextScale / navigationBarScale,
+                    ) { GlassNavBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
                         onTabSelected = onTabSelected,
@@ -4627,7 +4632,10 @@ private fun AveuApp(
                         ) }
                         Spacer(Modifier.height(8.dp))
                     }
-                    CompositionLocalProvider(LocalDensity provides navigationBarDensity) { FloatingBottomBar(
+                    CompositionLocalProvider(
+                        LocalDensity provides navigationBarDensity,
+                        LocalNavigationLabelScale provides navigationTextScale / navigationBarScale,
+                    ) { FloatingBottomBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
                         hazeState = hazeState,

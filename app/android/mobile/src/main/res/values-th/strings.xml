@@ -1585,4 +1585,8 @@
   <string name="size_percent">%1$d%%</string>
     <string name="share_listening_status">แชร์สถานะการฟัง</string>
     <string name="share_listening_status_detail">รวมเครื่องเล่นนี้ในจำนวนผู้ฟังสาธารณะของ aveu ขณะที่กำลังเล่นเพลง</string>
+    <string name="navigation_text_size">ขนาดข้อความการนำทาง</string>
+    <string name="navigation_text_size_subtitle">ปรับขนาดป้ายกำกับแถบนำทางด้านล่างแยกจากแถบและไอคอน</string>
+    <string name="search_source_all">ทั้งหมด</string>
+    <string name="youtube_music_source_detail">ใช้ YouTube Music สำหรับเสียง หน้าแรก วิทยุ และค้นหายังคงใช้แคตตาล็อกได้</string>
 </resources>

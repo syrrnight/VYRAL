@@ -317,6 +317,7 @@ object InnertubeParser {
                             song.videoId,
                             null,
                             isVideo = song.isVideo,
+                            albumId = song.albumId,
                         )
                     }
                 // A chart row with nothing to play — "Top artists" lists the
@@ -338,7 +339,7 @@ object InnertubeParser {
         val title = shelf.o("title").runs()
         val items = shelf.a("contents").orEmpty().mapNotNull {
             parseResponsiveListItem(it.o("musicResponsiveListItemRenderer"))
-        }.map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null, isVideo = it.isVideo) }
+        }.map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null, isVideo = it.isVideo, albumId = it.albumId) }
         if (items.isEmpty()) return null
         val shelfTitle = title.ifBlank { "For you" }
         return HomeShelf(shelfTitle, items, layout = shelfLayoutFor(shelfTitle, items, fromList = true))
@@ -1745,6 +1746,7 @@ object InnertubeParser {
             videoId = videoId,
             browseId = resolvedBrowseId,
             isVideo = isVideo,
+            albumId = creditsOf(renderer.o("subtitle").a("runs").orEmpty()).albumId,
         )
     }
 

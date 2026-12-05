@@ -616,7 +616,7 @@ pub fn search_field(app: &mut App, ui: &mut Ui, width: f32) {
         ),
     );
     let fresh = app.suggestions.0 == app.search_text.trim();
-    let n = if fresh { app.suggestions.1.len() } else { 0 };
+    let n = if fresh && !app.search_addons_only { app.suggestions.1.len() } else { 0 };
     if app.search_focused && n > 0 && ui.input(|i| i.modifiers.is_none()) {
         ui.input_mut(|i| {
             if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
@@ -639,7 +639,7 @@ pub fn search_field(app: &mut App, ui: &mut Ui, width: f32) {
         inner,
         egui::TextEdit::singleline(&mut app.search_text)
             .hint_text(
-                egui::RichText::new("Search songs, albums, artists, podcasts")
+                egui::RichText::new(if app.search_addons_only { "Search add-ons" } else { "Search songs, albums, artists, podcasts" })
                     .color(theme::text_faint()),
             )
             .font(theme::regular(15.0))
@@ -692,7 +692,7 @@ pub fn search_field(app: &mut App, ui: &mut Ui, width: f32) {
     {
         edit.request_focus();
     }
-    if edit.changed() || edit.gained_focus() || cleared {
+    if !app.search_addons_only && (edit.changed() || edit.gained_focus() || cleared) {
         app.suggest_sel = None;
         let now = ui.input(|i| i.time);
         let first = app.suggestions.1.is_empty();
@@ -718,7 +718,7 @@ pub fn search_field(app: &mut App, ui: &mut Ui, width: f32) {
     if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         let picked = app
             .suggest_sel
-            .filter(|_| fresh)
+            .filter(|_| fresh && !app.search_addons_only)
             .and_then(|s| app.suggestions.1.get(s))
             .map(|s| s.text.clone());
         let q = picked.unwrap_or_else(|| app.search_text.trim().to_owned());
@@ -732,7 +732,7 @@ pub fn search_field(app: &mut App, ui: &mut Ui, width: f32) {
 pub fn suggestions(app: &mut App, ctx: &egui::Context) {
     let Some(rect) = app.search_rect else { return };
     let show =
-        (app.search_focused || app.forget_held) && !app.suggestions.1.is_empty() && !app.np_open;
+        !app.search_addons_only && (app.search_focused || app.forget_held) && !app.suggestions.1.is_empty() && !app.np_open;
     let t = theme::anim_bool(ctx, "suggest-open", show, 0.15);
     if t <= 0.0 {
         return;

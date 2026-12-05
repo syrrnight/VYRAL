@@ -91,6 +91,7 @@ fun TvSearchScreen(
     val suggestions by viewModel.suggestions.collectAsState()
     val exploreState by viewModel.explore.collectAsState()
     val loadingMore by viewModel.searchLoadingMore.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -106,8 +107,13 @@ fun TvSearchScreen(
     }
 
     val playSong: (Song) -> Unit = { song ->
-        scope.launch { mediaController?.playSongs(listOf(song), 0) }
-        onNavigateToNowPlaying()
+        val config = app.aveu.night.data.sources.SourceRegistry
+        if (config.permitsForPlayback(config.parseTrackKey(song.videoId)?.first)) {
+            scope.launch { mediaController?.playSongs(listOf(song), 0) }
+            onNavigateToNowPlaying()
+        } else {
+            android.widget.Toast.makeText(context, "Select Lossless audio quality to play this source.", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     // Whatever is played or opened from here is remembered, as the phone does,
     // so it shows under Recent Searches next time.
@@ -170,7 +176,7 @@ fun TvSearchScreen(
                     placeholder = when (searchSource) {
                         SearchSource.LIBRARY -> "Search Library"
                         SearchSource.ADDONS -> "Search Add-ons"
-                        SearchSource.YOUTUBE -> "Artists, Songs, Albums and More"
+                        SearchSource.ALL -> "Artists, Songs, Albums and More"
                     },
                     leadingIcon = Icons.Rounded.Search,
                     imeAction = ImeAction.Search,
@@ -182,11 +188,11 @@ fun TvSearchScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 TvSegmented(
-                    options = listOf("YouTube", "Library", "Add-ons"),
+                    options = listOf("All", "Library", "Add-ons"),
                     selectedIndex = SearchSource.entries.indexOf(searchSource),
                     onSelect = { viewModel.setSearchSource(SearchSource.entries[it]) },
                 )
-                if (searchSource == SearchSource.YOUTUBE && resultsState != null) {
+                if (searchSource == SearchSource.ALL && resultsState != null) {
                     Spacer(modifier = Modifier.height(14.dp))
                     TvSegmented(
                         options = SearchFilters.map { it.label },
@@ -198,11 +204,11 @@ fun TvSearchScreen(
             }
         }
 
-        if (searchSource != SearchSource.YOUTUBE) {
+        if (searchSource != SearchSource.ALL) {
             val sourceResults = when (searchSource) {
                 SearchSource.LIBRARY -> libraryResults
                 SearchSource.ADDONS -> addonResults
-                SearchSource.YOUTUBE -> null
+                SearchSource.ALL -> null
             }
             when (val state = sourceResults) {
                 null -> item(key = "source-empty") {

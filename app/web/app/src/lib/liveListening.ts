@@ -8,7 +8,7 @@ const PING_MS = 30_000;
 const TIMEOUT_MS = 10_000;
 
 export const useListeningSettings = create<{ enabled: boolean; setEnabled: (enabled: boolean) => void }>()(
-  persist((set) => ({ enabled: false, setEnabled: (enabled) => set({ enabled }) }), { name: 'aveu:listening-consent' }),
+  persist((set) => ({ enabled: true, setEnabled: (enabled) => set({ enabled }) }), { name: 'aveu:listening-consent' }),
 );
 
 export function useLiveListening() {

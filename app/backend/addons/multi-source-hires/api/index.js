@@ -6,7 +6,7 @@ const MANIFEST = {
     description: 'Searches multiple catalogues and resolves lossless and hi-res audio with provider fallback.',
     resources: ['search', 'stream'],
     aveuAuth: false,
-    checkValidLossless: 1,
+    checkValidLossless: 0,
     allowDownloads: 1,
     settings: [
         {
