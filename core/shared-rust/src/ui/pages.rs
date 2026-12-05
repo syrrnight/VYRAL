@@ -4999,7 +4999,7 @@ fn settings_downloads(app: &mut App, ui: &mut Ui) {
         setting_row(
             ui,
             "Download quality",
-            Some("Standard uses up to 128 kbps. High saves lossy audio. Lossless requires a lossless source."),
+            Some("Tries the selected quality first, then steps down if a source cannot provide it."),
             |ui| {
                 let button = dropdown_button(ui, app.download_quality.label(), 110.0, "Download quality");
                 egui::Popup::menu(&button).show(|ui| {
