@@ -181,6 +181,22 @@ class DownloadStoreTest {
         }
     }
 
+    @Test
+    fun `download fallback tries the selected quality before stepping down`() {
+        assertEquals(
+            listOf(DownloadQuality.LOSSLESS, DownloadQuality.HIGH, DownloadQuality.STANDARD),
+            DownloadQuality.LOSSLESS.fallbackOrder(),
+        )
+        assertEquals(
+            listOf(DownloadQuality.HIGH, DownloadQuality.STANDARD),
+            DownloadQuality.HIGH.fallbackOrder(),
+        )
+        assertEquals(
+            listOf(DownloadQuality.STANDARD),
+            DownloadQuality.STANDARD.fallbackOrder(),
+        )
+    }
+
     // ---- When a download may start -----------------------------------------
 
     /**

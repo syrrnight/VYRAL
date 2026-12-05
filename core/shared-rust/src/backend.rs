@@ -532,6 +532,14 @@ impl DownloadQuality {
         }
     }
 
+    fn fallback_order(self) -> &'static [Self] {
+        match self {
+            Self::Standard => &[Self::Standard],
+            Self::High => &[Self::High, Self::Standard],
+            Self::Lossless => &[Self::Lossless, Self::High, Self::Standard],
+        }
+    }
+
     fn accepts(self, info: &hires::Info) -> bool {
         match self {
             Self::Standard => !info.lossless() && info.bitrate_kbps.is_some_and(|rate| rate <= 128),
@@ -1570,22 +1578,40 @@ impl Backend {
         let quality = *self.download_quality.read().unwrap();
         static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
         let _slot = SLOTS.acquire().await?;
-        let youtube = match quality {
-            _ if t.id.starts_with("addon:") => None,
-            DownloadQuality::Standard => {
-                let source = Source::VisionOs(innertube::AudioTier::Standard);
-                self.resolve_from(source, &t.id, None).await.ok().map(|stream| (source, stream))
+        let mut selected = None;
+        for attempt in quality.fallback_order().iter().copied() {
+            let youtube = match attempt {
+                _ if t.id.starts_with("addon:") => None,
+                DownloadQuality::Standard => {
+                    let source = Source::VisionOs(innertube::AudioTier::Standard);
+                    self.resolve_from(source, &t.id, None).await.ok().map(|stream| (source, stream))
+                }
+                DownloadQuality::High => self.resolve_youtube(&t.id, true).await.ok(),
+                DownloadQuality::Lossless => None,
+            };
+            let found = if let Some(stream) = youtube {
+                Some(stream)
+            } else {
+                let sources = self.hires.read().unwrap().clone();
+                self.from_hires(&sources, t, Some(attempt), None).await.map(|stream| (Source::HiRes, stream))
+            };
+            if let Some((source, stream)) = found {
+                selected = Some((source, stream, attempt));
+                break;
             }
-            DownloadQuality::High => self.resolve_youtube(&t.id, true).await.ok(),
-            DownloadQuality::Lossless => None,
-        };
-        let (source, s) = if let Some(stream) = youtube {
-            stream
+        }
+        let (source, s, selected_quality) = if let Some(selected) = selected {
+            selected
         } else {
-            let sources = self.hires.read().unwrap().clone();
-            let found = self.from_hires(&sources, t, Some(quality), None).await;
-            (Source::HiRes, found.ok_or_else(|| anyhow::anyhow!("No source has a {} download for this song", quality.label()))?)
+            let tried = quality.fallback_order().iter().map(|quality| quality.label()).collect::<Vec<_>>().join(" → ");
+            anyhow::bail!("No source could provide a playable download; tried {tried}")
         };
+        if selected_quality != quality {
+            log::info!(
+                "{} unavailable for {}; saving at {} quality instead",
+                quality.label(), t.id, selected_quality.label(),
+            );
+        }
         log::info!("download {}: {} bytes from {source:?}", t.id, s.size);
         let audio = if let Some(data) = s.data {
             data
@@ -1598,7 +1624,7 @@ impl Backend {
                         let (this, track, format) = (this.clone(), track.clone(), format.clone());
                         Box::pin(async move {
                             let sources = this.hires.read().unwrap().clone();
-                            let next = this.from_hires(&sources, &track, Some(quality), None).await.ok_or_else(|| anyhow::anyhow!("The download is no longer available"))?;
+                            let next = this.from_hires(&sources, &track, Some(selected_quality), None).await.ok_or_else(|| anyhow::anyhow!("The download is no longer available"))?;
                             anyhow::ensure!(next.format == format && next.size == size, "The download stream changed format or size");
                             Ok(next.url)
                         })
@@ -2202,6 +2228,22 @@ mod explore_tests {
         assert!(allowed_during_offline(&Req::LocalMusic(PathBuf::new())));
         assert!(!allowed_during_offline(&Req::Home(None)));
         assert!(!allowed_during_offline(&Req::Search("query".into())));
+    }
+
+    #[test]
+    fn download_quality_falls_back_only_to_lower_rungs() {
+        assert_eq!(
+            DownloadQuality::Lossless.fallback_order().iter().map(|quality| quality.label()).collect::<Vec<_>>(),
+            ["Lossless", "High", "Standard"],
+        );
+        assert_eq!(
+            DownloadQuality::High.fallback_order().iter().map(|quality| quality.label()).collect::<Vec<_>>(),
+            ["High", "Standard"],
+        );
+        assert_eq!(
+            DownloadQuality::Standard.fallback_order().iter().map(|quality| quality.label()).collect::<Vec<_>>(),
+            ["Standard"],
+        );
     }
 
     #[test]

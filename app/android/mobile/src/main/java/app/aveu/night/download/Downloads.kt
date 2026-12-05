@@ -1270,12 +1270,13 @@ object Downloads {
             throw e
         } catch (e: Exception) {
             // No connection, or nothing would resolve. A complete copy in the
-            // song cache is still the song, and better saved than refused.
-            AudioCache.completeCopyOf(song.videoId)?.let { cachedRouteFor(it, track, quality) }
+            // song cache is still the song. Try the requested quality there
+            // first too, then the same lower rungs as the network lookup.
+            AudioCache.completeCopyOf(song.videoId)?.let { cachedRouteForAvailableQuality(it, track, quality) }
                 ?.also { Log.w(TAG, "${song.videoId} could not be fetched (${e.message}); saving the cached copy") }
                 ?: throw e
         }
-        Log.d(TAG, "downloading ${song.videoId} as .${route.extension} (${route.describe}, ${quality.label})")
+        Log.d(TAG, "downloading ${song.videoId} as .${route.extension} (${route.describe}, requested ${quality.label})")
         Prepared(song.videoId, track, route = route, alreadyAt = null)
     }
 
@@ -1502,33 +1503,67 @@ object Downloads {
      */
     private suspend fun routeFor(context: Context, track: Song, quality: DownloadQuality): Route {
         val row = SourceRegistry.parseTrackKey(track.videoId)
-        row?.let { (configId, trackId) ->
-            fromRow(track, configId, trackId, quality)?.let { kept ->
-                sourceRoute(context, track, kept)?.let { return it }
+        var searchedConfiguredSources = false
+        for (attempt in quality.fallbackOrder()) {
+            row?.let { (configId, trackId) ->
+                fromRow(track, configId, trackId, attempt)?.let { kept ->
+                    sourceRoute(context, track, kept)?.let {
+                        val resolved = attempt.resolvedQuality(kept.stream.format)
+                        if (resolved != quality) {
+                            Log.i(TAG, "${quality.label} unavailable for ${track.videoId}; using ${resolved.label}")
+                        }
+                        return it
+                    }
+                }
             }
+            if (!searchedConfiguredSources) {
+                searchedConfiguredSources = true
+                fromSources(track, quality)?.let { kept ->
+                    sourceRoute(context, track, kept)?.let {
+                        val resolved = quality.resolvedQuality(kept.stream.format)
+                        if (resolved != quality) {
+                            Log.i(TAG, "${quality.label} unavailable for ${track.videoId}; using ${resolved.label}")
+                        }
+                        return it
+                    }
+                }
+            }
+            if (row != null) continue
+            // Lossless is source-only. Never let YouTube's uncapped lossy
+            // stream accidentally satisfy the first, Lossless attempt.
+            if (attempt.keepsLossless) continue
+
+            // MediaStore.Audio refuses audio/webm on affected Android versions.
+            // Keep Opus for app-private downloads, but pin exported downloads to
+            // AAC-in-MP4 for both the initial resolve and any mid-transfer retry.
+            val requireM4a = AppSettings.exportDownloads.value
+            val stream = try {
+                StreamResolver.resolveForDownload(track.videoId, attempt.maxKbps, requireM4a)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "${attempt.label} download lookup failed for ${track.videoId}: ${e.message}")
+                null
+            } ?: continue
+            if (attempt != quality) {
+                Log.i(TAG, "${quality.label} unavailable for ${track.videoId}; using ${attempt.label}")
+            }
+            val maxKbps = attempt.maxKbps
+            return Route(
+                extension = stream.downloadExtension,
+                mimeType = stream.downloadMimeType,
+                describe = "${stream.kbps}kbps ${stream.mimeType}",
+                downloadFormat = youtubeDownloadBadge(stream.downloadExtension, stream.kbps),
+                write = { sink, onProgress ->
+                    Downloader.fetch(track.videoId, stream, maxKbps, requireM4a, sink, onProgress)
+                },
+            )
         }
-        fromSources(track, quality)?.let { kept ->
-            sourceRoute(context, track, kept)?.let { return it }
-        }
-        if (quality.keepsLossless) error("No enabled source has a lossless download for this song.")
         if (row != null) {
             val name = SourceRegistry.config(row.first)?.displayName ?: "its source"
             error("Couldn't download this song from $name — check that it's still connected")
         }
-        // MediaStore.Audio refuses audio/webm on affected Android versions.
-        // Keep Opus for app-private downloads, but pin exported downloads to
-        // AAC-in-MP4 for both the initial resolve and any mid-transfer retry.
-        val requireM4a = AppSettings.exportDownloads.value
-        val stream = StreamResolver.resolveForDownload(track.videoId, quality.maxKbps, requireM4a)
-        return Route(
-            extension = stream.downloadExtension,
-            mimeType = stream.downloadMimeType,
-            describe = "${stream.kbps}kbps ${stream.mimeType}",
-            downloadFormat = youtubeDownloadBadge(stream.downloadExtension, stream.kbps),
-            write = { sink, onProgress ->
-                Downloader.fetch(track.videoId, stream, quality.maxKbps, requireM4a, sink, onProgress)
-            },
-        )
+        error("No enabled source could provide a playable download for this song.")
     }
 
     /**
@@ -1628,10 +1663,22 @@ object Downloads {
         return cachedRoute(copy)
     }
 
+    private fun cachedRouteForAvailableQuality(
+        copy: AudioCache.CompleteCopy,
+        track: Song,
+        requested: DownloadQuality,
+    ): Route? = requested.fallbackOrder().firstNotNullOfOrNull { cachedRouteFor(copy, track, it) }
+
     private fun DownloadQuality.accepts(format: StreamFormat): Boolean =
         if (keepsLossless) format.isLossless == true
         else format.isLossless == false &&
             (maxKbps == Int.MAX_VALUE || (format.kbps ?: Int.MAX_VALUE) <= maxKbps)
+
+    private fun DownloadQuality.acceptsSourceCandidate(format: StreamFormat): Boolean =
+        accepts(format) || (keepsLossless && format.isLossless == false)
+
+    private fun DownloadQuality.resolvedQuality(format: StreamFormat): DownloadQuality =
+        if (keepsLossless && format.isLossless != true) DownloadQuality.HIGH else this
 
     /**
      * The stream to keep for [track] from a configured source, with how to file
@@ -1674,7 +1721,7 @@ object Downloads {
                     SourceResolver.requestForDownload(quality),
                     keep = { candidate ->
                         keepable(candidate, target.durationSec)
-                            ?.takeIf { quality.accepts(it.stream.format) }
+                            ?.takeIf { quality.acceptsSourceCandidate(it.stream.format) }
                             ?.also { probes[it.stream.url] = it.probe }
                             ?.stream
                     },

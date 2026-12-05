@@ -106,8 +106,9 @@ enum class BitPerfectMode {
  * Opus-in-WebM (see
  * [StreamResolver.resolveForDownload][app.aveu.night.data.innertube.StreamResolver.resolveForDownload]),
  * while configured sources can supply their own AAC or lossless copy. And
- * [LOSSLESS] has no streaming counterpart at all: it is the only rung that lets
- * a configured source's bit-exact file end up as a file on disk.
+ * [LOSSLESS] has no streaming counterpart at all: it tries a configured
+ * source's bit-exact file first, then falls back to High and Standard if none
+ * can provide one.
  */
 enum class DownloadQuality(
     /** Ceiling for the YouTube Opus ladder. [Int.MAX_VALUE] means "whichever rung is best". */
@@ -124,10 +125,17 @@ enum class DownloadQuality(
     LOSSLESS(
         Int.MAX_VALUE,
         "Lossless",
-        "Only download when a source has lossless audio",
+        "Prefer lossless; use lower quality if unavailable",
         "~35 MB",
         true,
-    ),
+    );
+
+    /** The selected rung first, then only lower download qualities. */
+    internal fun fallbackOrder(): List<DownloadQuality> = when (this) {
+        STANDARD -> listOf(STANDARD)
+        HIGH -> listOf(HIGH, STANDARD)
+        LOSSLESS -> listOf(LOSSLESS, HIGH, STANDARD)
+    }
 }
 
 enum class ThemeMode(val label: String) {
