@@ -477,7 +477,7 @@ type SongCell = Arc<tokio::sync::OnceCell<Option<Track>>>;
 
 const PLAY_SONG_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
 const PREFETCH_SONG_WAIT: std::time::Duration = PLAY_SONG_WAIT;
-const HIRES_WAIT: std::time::Duration = std::time::Duration::from_secs(12);
+const HIRES_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 const PREFETCH_HEADROOM_BYTES: u64 = 2 * 1024 * 1024;
 const PREFETCH_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -1711,8 +1711,7 @@ impl Backend {
                 let found = client.find(&http, &track, atmos, upgrade_duration.is_some(), |stream| {
                     quality.is_none_or(|quality| quality.accepts(&stream.info))
                         && upgrade_duration.is_none_or(|expected| {
-                            (stream.info.lossless() || stream.info.atmos)
-                                && stream.duration_ms > 0 && expected.abs_diff(stream.duration_ms) <= 2_000
+                            stream.duration_ms > 0 && expected.abs_diff(stream.duration_ms) <= 2_000
                         })
                 }).await;
                 (client, found)
@@ -1926,12 +1925,38 @@ impl Backend {
             return Ok(());
         }
         let matches_track = |stream: &ResolvedStream| stream.duration_ms > 0 && expected.abs_diff(stream.duration_ms) <= 2_000;
+        let mut lookup_track = track.clone();
+        if lookup_track.id.starts_with("addon:") {
+            lookup_track.id.clear();
+        }
+        let playing_info = active.info.clone().unwrap_or_else(|| {
+            let codec = match &active.format {
+                stream::Format::Aac => "AAC".to_owned(),
+                stream::Format::Opus => "Opus".to_owned(),
+                stream::Format::File { hint, .. } => hint.to_ascii_uppercase(),
+                stream::Format::Pcm { .. } => "PCM".to_owned(),
+            };
+            hires::Info {
+                source: "YouTube Music".into(),
+                host: "music.youtube.com".into(),
+                codec,
+                quality: "High".into(),
+                bitrate_kbps: active.total.saturating_mul(8).checked_div(expected)
+                    .and_then(|kbps| u32::try_from(kbps).ok()),
+                sample_rate: None,
+                bit_depth: None,
+                channels: None,
+                atmos: false,
+                size: active.total,
+                duration_ms: expected,
+            }
+        });
         let hires = if track.music_video || track.youtube_video {
             None
         } else {
             let sources = self.hires.read().unwrap().clone();
-            self.from_hires(&sources, track, None, Some(expected)).await.filter(|stream| {
-                active.info.as_ref().is_none_or(|playing| stream.info.as_ref().is_some_and(|next| next.playback_rank() > playing.playback_rank()))
+            self.from_hires(&sources, &lookup_track, None, Some(expected)).await.filter(|stream| {
+                stream.info.as_ref().is_some_and(|next| next.is_upgrade_over(&playing_info))
             })
         };
         if !current() { return Ok(()) }

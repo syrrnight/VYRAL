@@ -82,8 +82,11 @@ console.log('\n== Stream resolves from an audio source (Monochrome is primary) =
     ok('url is https', /^https:\/\//.test(stream?.url || ''));
     ok('encrypted is false', stream?.encrypted === false);
     ok('codec reported', Boolean(stream?.codec), stream?.codec);
-    ok('sampleRate reported', Boolean(stream?.sampleRate), String(stream?.sampleRate));
-    ok('bitDepth reported', Boolean(stream?.bitDepth), String(stream?.bitDepth));
+    const detailsVerified = stream?.sampleRate >= 44100 && [16, 24].includes(stream?.bitDepth);
+    const detailsOmitted = !stream?.sampleRate && !stream?.bitDepth && stream?.quality === 'Lossless FLAC';
+    ok('technical details are verified or explicitly omitted', detailsVerified || detailsOmitted,
+      JSON.stringify({ sampleRate: stream?.sampleRate, bitDepth: stream?.bitDepth, quality: stream?.quality }));
+    ok('probe failure does not block a known FLAC URL', stream?.format === 'flac' && Boolean(stream?.url));
     ok('quality label readable', typeof stream?.quality === 'string', stream?.quality);
     console.log('   stream:', JSON.stringify({
       from: audioRow.id, quality: stream.quality, codec: stream.codec,

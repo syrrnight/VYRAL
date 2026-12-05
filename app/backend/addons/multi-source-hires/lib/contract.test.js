@@ -24,21 +24,25 @@ export async function run() {
     assert.ok(!('_isrc' in t) && !('_hiRes' in t), 'internal hints leaked to aveu');
   }
 
-  const qb = res.tracks.find((t) => t.id.startsWith('qb:'));
-  assert.ok(qb, 'expected a qobuz row');
+  const audioRow = res.tracks.find((t) => ['mc:', 'ar:', 'td:', 'qb:'].some((prefix) => t.id.startsWith(prefix)));
+  assert.ok(audioRow, 'expected an audio-source row');
 
-  const stream = await resolveStream(qb.id, 'LOSSLESS');
+  const stream = await resolveStream(audioRow.id, 'LOSSLESS');
   assert.ok(stream, 'stream did not resolve');
   assert.match(stream.url, /^https:\/\//, 'stream url must be absolute https');
   assert.equal(stream.encrypted, false, 'never advertise an encrypted rendition');
   assert.ok(stream.codec, 'codec must be reported');
   assert.ok(stream.manifest, 'transport must be declared');
   if (stream.codec === 'flac') {
-    assert.ok(stream.sampleRate >= 44100, `implausible sample rate: ${stream.sampleRate}`);
-    assert.ok([16, 24].includes(stream.bitDepth), `unexpected bit depth: ${stream.bitDepth}`);
+    if (stream.sampleRate || stream.bitDepth) {
+      assert.ok(stream.sampleRate >= 44100, `implausible sample rate: ${stream.sampleRate}`);
+      assert.ok([16, 24].includes(stream.bitDepth), `unexpected bit depth: ${stream.bitDepth}`);
+    } else {
+      assert.equal(stream.quality, 'Lossless FLAC', 'unavailable stream metadata must not be invented');
+    }
   }
 
-  const cached = await resolveStream(qb.id, 'LOSSLESS');
+  const cached = await resolveStream(audioRow.id, 'LOSSLESS');
   assert.equal(cached.url, stream.url, 'cached resolution changed');
 
   assert.equal(await resolveStream('qb:999999999', 'LOSSLESS'), null);

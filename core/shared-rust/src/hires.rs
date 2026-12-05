@@ -20,6 +20,7 @@ const TIER: &str = "LOSSLESS";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const STREAM_TRIES: usize = 3;
+const MIN_LOSSY_UPGRADE_KBPS: u32 = 96;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Info {
@@ -45,8 +46,26 @@ impl Info {
         self.lossless() && (self.sample_rate.is_some_and(|r| r > 48_000) || self.bit_depth.is_some_and(|b| b > 16))
     }
 
-    pub fn playback_rank(&self) -> (bool, bool, bool, Option<u32>, Option<u32>) {
-        (self.atmos, self.lossless(), self.hires(), self.bit_depth, self.sample_rate)
+    pub fn playback_rank(&self) -> (bool, bool, bool, Option<u32>, Option<u32>, Option<u32>) {
+        (self.atmos, self.lossless(), self.hires(), self.bit_depth, self.sample_rate, self.bitrate_kbps)
+    }
+
+    pub fn is_upgrade_over(&self, playing: &Self) -> bool {
+        if playing.atmos {
+            return self.atmos && self.playback_rank() > playing.playback_rank();
+        }
+        if self.atmos {
+            return true;
+        }
+        if self.lossless() {
+            return !playing.lossless() || (self.hires(), self.bit_depth, self.sample_rate)
+                > (playing.hires(), playing.bit_depth, playing.sample_rate);
+        }
+        if playing.lossless() {
+            return false;
+        }
+        self.bitrate_kbps.zip(playing.bitrate_kbps)
+            .is_some_and(|(candidate, current)| candidate.saturating_sub(current) >= MIN_LOSSY_UPGRADE_KBPS)
     }
 
     pub fn badge(&self) -> &'static str {
@@ -117,7 +136,9 @@ impl Client {
 
     pub async fn search_tracks(&self, http: &reqwest::Client, query: &str) -> anyhow::Result<Vec<Track>> {
         let manifest = self.manifest(http).await?;
-        Ok(self.search(http, &manifest, query, false).await?.into_iter().take(20).map(|row| Track {
+        Ok(self.search(http, &manifest, query, false).await?.into_iter()
+            .filter(|row| matches_search_query(row, query))
+            .take(20).map(|row| Track {
             id: format!("addon:{}:{}", self.key, URL_SAFE_NO_PAD.encode(row.id)),
             title: row.title,
             artists: (!row.artist.is_empty()).then(|| Link { name: row.artist, id: None }).into_iter().collect(),
@@ -419,7 +440,9 @@ fn candidate(v: &Value) -> Option<Candidate> {
         title: title.to_owned(),
         artist: v.get("artist").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
         album: field("album").or_else(|| field("albumTitle")).map(str::to_owned),
-        artwork: field("artwork").or_else(|| field("artworkUrl")).or_else(|| field("thumbnailUrl"))
+        artwork: field("artwork").or_else(|| field("artworkUrl")).or_else(|| field("artworkURL"))
+            .or_else(|| field("thumbnailUrl")).or_else(|| field("thumbnailURL"))
+            .or_else(|| field("albumArtworkUrl")).or_else(|| field("albumArtworkURL"))
             .filter(|url| playable_url(url)).map(str::to_owned),
         duration: seconds(v.get("duration").unwrap_or(&Value::Null)),
         quality: v.get("audioQuality").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
@@ -427,6 +450,28 @@ fn candidate(v: &Value) -> Option<Candidate> {
         atmos: json_is_atmos(v),
         stream_url: v.get("streamURL").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
     })
+}
+
+fn matches_search_query(candidate: &Candidate, query: &str) -> bool {
+    let terms: Vec<String> = query
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|term| !term.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if terms.is_empty() {
+        return true;
+    }
+    let words: std::collections::HashSet<String> = [
+        candidate.title.as_str(),
+        candidate.artist.as_str(),
+        candidate.album.as_deref().unwrap_or_default(),
+    ]
+    .into_iter()
+    .flat_map(|text| text.split(|character: char| !character.is_alphanumeric()))
+    .filter(|word| !word.is_empty())
+    .map(str::to_lowercase)
+    .collect();
+    terms.iter().all(|term| words.contains(term))
 }
 
 fn seconds(v: &Value) -> Option<u32> {
@@ -799,6 +844,27 @@ mod tests {
     }
 
     #[test]
+    fn artwork_url_fields_used_by_the_default_addons_are_loaded() {
+        for field in ["artworkURL", "albumArtworkURL", "thumbnailURL"] {
+            let mut row = serde_json::json!({"id": "track-1", "title": "No Surprises"});
+            row[field] = serde_json::json!("https://covers.example/no-surprises.jpg");
+            assert_eq!(candidate(&row).unwrap().artwork.as_deref(), Some("https://covers.example/no-surprises.jpg"));
+        }
+    }
+
+    #[test]
+    fn addon_search_discards_rows_missing_any_query_term() {
+        let row = |title: &str, artist: &str| Candidate {
+            id: "1".into(), title: title.into(), artist: artist.into(), album: None, artwork: None,
+            duration: None, quality: String::new(), format: String::new(), atmos: false, stream_url: None,
+        };
+        assert!(matches_search_query(&row("No Surprises", "Radiohead"), "Radiohead No Surprises"));
+        assert!(matches_search_query(&row("No Surprises - Remastered", "Radiohead"), "Radiohead No Surprises"));
+        assert!(!matches_search_query(&row("Creep", "Radiohead"), "Radiohead No Surprises"));
+        assert!(!matches_search_query(&row("No Surprises", "Juliana Chahayed"), "Radiohead No Surprises"));
+    }
+
+    #[test]
     fn quality_labels_are_read() {
         assert_eq!(number_before("Hi-Res FLAC 24-bit 96 kHz", "khz"), Some(96.0));
         assert_eq!(number_before("Hi-Res FLAC 24-bit 96 kHz", "bit"), Some(24.0));
@@ -867,6 +933,33 @@ mod tests {
         assert_eq!(info("MP3", None, None).badge(), "High");
         let atmos = Info { atmos: true, ..info("EAC3", None, None) };
         assert_eq!(atmos.badge(), "Dolby Atmos");
+    }
+
+    #[test]
+    fn quality_upgrades_require_a_real_improvement_without_leaving_atmos() {
+        let info = |codec: &str, bitrate_kbps: Option<u32>, sample_rate: Option<u32>, bit_depth: Option<u32>, atmos: bool| Info {
+            source: "test".into(), host: "example.test".into(), codec: codec.into(), quality: String::new(),
+            bitrate_kbps, sample_rate, bit_depth, channels: None, atmos, size: 1, duration_ms: 1,
+        };
+        let youtube = info("Opus", Some(160), None, None, false);
+        assert!(info("AAC", Some(256), None, None, false).is_upgrade_over(&youtube));
+        assert!(!info("AAC", Some(255), None, None, false).is_upgrade_over(&youtube));
+        assert!(info("FLAC", None, None, None, false).is_upgrade_over(&youtube));
+        assert!(!info("AAC", Some(320), None, None, false).is_upgrade_over(&info("FLAC", None, None, None, false)));
+        assert!(!info("FLAC", None, None, None, false).is_upgrade_over(&info("EAC3", None, None, None, true)));
+        assert!(info("FLAC", None, Some(96_000), Some(24), false)
+            .is_upgrade_over(&info("FLAC", None, Some(44_100), Some(16), false)));
+        assert!(!info("FLAC", None, Some(44_100), Some(16), false)
+            .is_upgrade_over(&info("FLAC", None, Some(44_100), Some(16), false)));
+    }
+
+    #[test]
+    fn lossy_candidate_ranking_prefers_higher_bitrate() {
+        let info = |bitrate_kbps| Info {
+            source: "test".into(), host: "example.test".into(), codec: "AAC".into(), quality: String::new(),
+            bitrate_kbps, sample_rate: None, bit_depth: None, channels: None, atmos: false, size: 1, duration_ms: 1,
+        };
+        assert!(info(Some(320)).playback_rank() > info(Some(128)).playback_rank());
     }
 
     #[test]
